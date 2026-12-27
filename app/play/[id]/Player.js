@@ -65,7 +65,7 @@ export default function Player({ experience, look, back, signedIn, inside = fals
 
   useEffect(() => {
     const held = new Set();
-    const apply = () => { const input = run.current?.input; if (!input) return; const sum = { x: 0, y: 0 }; held.forEach((k) => { const [axis, way] = KEYS[k] ?? []; if (axis) sum[axis] += way; }); input.x = Math.sign(sum.x); input.y = Math.sign(sum.y); input.jump = held.has("Space"); };
+    const apply = () => { const input = run.current?.input; if (!input) return; const sum = { x: 0, y: 0 }; held.forEach((k) => { const [axis, way] = KEYS[k] ?? []; if (axis) sum[axis] += way; }); input.sprint = held.has("ShiftLeft") || held.has("ShiftRight"); input.x = Math.sign(sum.x); input.y = Math.sign(sum.y); input.jump = held.has("Space"); };
     const down = (e) => {
       if (e.target.closest?.("input,textarea,select")) { if (e.code === "Escape") e.target.blur(); return; }
       if (e.target.closest?.("button,a") && (e.code === "Space" || e.code === "Enter")) return;
@@ -77,8 +77,8 @@ export default function Player({ experience, look, back, signedIn, inside = fals
         if (e.key === "/") { e.preventDefault(); if (chatBox.current) chatBox.current.focus(); else { setChatOpen(true); setTimeout(() => chatBox.current?.focus(), 50); } return; }
       }
       if (!e.repeat) run.current?.key(keyName(e.code), true);
-      if (e.code === "KeyE" && run.current && !e.repeat) run.current.input.act = true;
-      if (KEYS[e.code] || e.code === "Space") { held.add(e.code); apply(); e.preventDefault(); }
+      if (e.code === "KeyE" && run.current && !e.repeat) run.current.input.act = run.current.input.use = true;
+      if (KEYS[e.code] || e.code === "Space" || e.code.startsWith("Shift")) { held.add(e.code); apply(); e.preventDefault(); }
     };
     const up = (e) => { run.current?.key(keyName(e.code), false); held.delete(e.code); apply(); };
     const clear = () => { held.clear(); apply(); };
@@ -107,6 +107,7 @@ export default function Player({ experience, look, back, signedIn, inside = fals
     if (f.left) {
       const dx = e.clientX - f.x0, dy = e.clientY - f.y0, d = Math.hypot(dx, dy) || 1, k = Math.min(d, 48) / d;
       r.input.x = (dx * k) / 48; r.input.y = (-dy * k) / 48;
+      r.input.sprint = d > 80; // push the stick well past its edge to run
       setStick({ x: f.x0, y: f.y0, dx: dx * k, dy: dy * k });
     } else {
       r.cam.yaw -= (e.clientX - f.x) * 0.0055 * settings.turn; r.cam.pitch = Math.max(-0.25, Math.min(1.25, r.cam.pitch + (e.clientY - f.y) * 0.004 * settings.turn));
@@ -118,9 +119,9 @@ export default function Player({ experience, look, back, signedIn, inside = fals
     fingers.current.delete(e.pointerId);
     if (!f || !run.current) return;
     if (performance.now() - f.t < 260 && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 9) { const r = e.currentTarget.getBoundingClientRect(); run.current.tap((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }
-    if (f.left) { run.current.input.x = run.current.input.y = 0; setStick(null); } else if (e.pointerType === "mouse" && performance.now() - f.t < 220) run.current.input.act = true;
+    if (f.left) { run.current.input.x = run.current.input.y = 0; run.current.input.sprint = false; setStick(null); } else if (e.pointerType === "mouse" && performance.now() - f.t < 220) run.current.input.act = true;
   };
-  const zoom = (e) => { if (run.current) run.current.cam.distance = Math.max(3, Math.min(12, run.current.cam.distance + e.deltaY * 0.005)); };
+  const zoom = (e) => { if (run.current) run.current.cam.distance = Math.max(0.5, Math.min(14, run.current.cam.distance + e.deltaY * 0.005)); };
   const hold = (on) => (e) => { e.preventDefault(); if (run.current) run.current.input.jump = on; };
   const racing = experience.genre === "Racing";
 
@@ -161,7 +162,7 @@ export default function Player({ experience, look, back, signedIn, inside = fals
             <div className="absolute w-12 h-12 rounded-full bg-white bg-opacity-60 left-8 top-8" style={{ transform: `translate(${stick?.dx ?? 0}px,${stick?.dy ?? 0}px)` }} />
           </div>
           <div className="absolute right-6 bottom-10 flex items-end gap-4">
-            {hud.canAct && <button type="button" aria-label="Push" className="w-16 h-16 rounded-full bg-white bg-opacity-30 text-2xl" onPointerDown={(e) => { e.preventDefault(); if (run.current) run.current.input.act = true; }}><FontAwesomeIcon icon={faHand} /></button>}
+            {hud.canAct && <button type="button" aria-label="Use" className="w-16 h-16 rounded-full bg-white bg-opacity-30 text-2xl" onPointerDown={(e) => { e.preventDefault(); if (run.current) run.current.input.act = run.current.input.use = true; }}><FontAwesomeIcon icon={faHand} /></button>}
             {!racing && <button type="button" aria-label="Jump" className="w-20 h-20 rounded-full bg-white bg-opacity-30 text-3xl" onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)} onPointerLeave={hold(false)}><FontAwesomeIcon icon={faArrowUp} /></button>}
           </div>
         </>

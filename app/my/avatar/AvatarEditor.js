@@ -1,27 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Avatar3D from "@/app/_roxel/Avatar3D";
 import { backgroundStyle } from "@/app/lib/themes";
 import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
 import { itemHref } from "@/app/_roxel/cards";
 import { ErrorText, Modal, button, input, useAction } from "@/app/_roxel/ui";
-import { ITEM_TYPES, SKIN_COLORS, adjustable } from "@/app/lib/catalog";
+import { BODY_PARTS, ITEM_TYPES, SKIN_COLORS, adjustable, bodyColors } from "@/app/lib/catalog";
 import { deleteOutfit, saveOutfit, setEquipped, setSkinColor, wearOutfit } from "@/app/lib/roxel-actions";
 
 // Tab -> the sub-tabs shown under it. "skin" and "outfits" aren't item types.
 const TABS = {
   Recent: ["all"], Characters: ["outfits"], Clothing: ["shirt", "pants"],
-  Accessories: ["hat", "back"], "Head & Body": ["hair", "face", "skin"],
+  Accessories: ["hat", "glasses", "back"], "Head & Body": ["hair", "face", "skin"],
 };
-const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Skin Color" };
+const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Body Colors" };
 
 export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) {
   const [tab, setTab] = useState("Recent");
   const [sub, setSub] = useState("all");
   const [naming, setNaming] = useState(false);
   const { run, pending, error, setError } = useAction();
+  const [part, setPart] = useState("all"), colors = bodyColors(skin), painted = part === "all" ? (colors.each ? null : colors.head) : colors[part];
+  const wait = useRef(0);
+  const paint = (color) => run(() => setSkinColor(part === "all" ? color : Object.keys(BODY_PARTS).map((k) => (k === part ? color : colors[k])).join(",")));
   const wornIds = new Set(worn.map((w) => w.id));
   const shown = sub === "all" ? inventory.slice(0, 24) : inventory.filter((i) => i.type === sub);
   const open = (name) => { setTab(name); setSub(TABS[name][0]); };
@@ -68,13 +71,18 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) 
 
           <div className="mt-4">
             {sub === "skin" && (
-              <div className="flex flex-wrap gap-3">
-                {SKIN_COLORS.map((color) => (
-                  <button key={color} type="button" disabled={pending} aria-label={`Skin color ${color}`} aria-pressed={skin === color}
-                    className={`w-14 h-14 rounded-full border-4 ${skin === color ? "border-white" : "border-transparent"}`}
-                    style={{ backgroundColor: color }} onClick={() => run(() => setSkinColor(color))} />
-                ))}
-              </div>
+              <>
+                <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Body part">
+                  {Object.entries({ all: "Whole Body", ...BODY_PARTS }).map(([key, name]) => <button key={key} type="button" aria-pressed={part === key} className={part === key ? button.chipOn : button.chip} onClick={() => setPart(key)}>{key !== "all" && <span className="inline-block w-3 h-3 rounded-full mr-1.5 align-middle border border-black border-opacity-30" style={{ backgroundColor: colors[key] }} />}{name}</button>)}
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  {SKIN_COLORS.map((color) => (
+                    <button key={color} type="button" disabled={pending} aria-label={`Color ${color}`} aria-pressed={painted === color}
+                      className={`w-14 h-14 rounded-full border-4 ${painted === color ? "border-white" : "border-transparent"}`} style={{ backgroundColor: color }} onClick={() => paint(color)} />
+                  ))}
+                  <label className="w-14 h-14 rounded-full border-4 border-dashed border-gray-500 flex items-center justify-center text-xl cursor-pointer" title="Any color">+<input type="color" aria-label="Any color" className="sr-only" key={`${part}${painted}`} defaultValue={painted ?? "#e8b48c"} onChange={(e) => { const color = e.target.value; clearTimeout(wait.current); wait.current = setTimeout(() => paint(color), 500); }} /></label>
+                </div>
+              </>
             )}
 
             {sub === "outfits" && (

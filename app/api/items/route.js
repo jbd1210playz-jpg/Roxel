@@ -14,7 +14,7 @@ const Item = z.object({
   name: z.string().trim().min(3, "Name needs at least 3 characters.").max(50, "Name can be up to 50 characters."),
   description: z.string().trim().max(1000).default(""),
   price: z.number().int().min(0, "Price can't be negative.").max(1000000, "Price can be up to 1,000,000."),
-  type: z.enum(["hat", "hair", "face", "back"]),
+  type: z.enum(["hat", "hair", "face", "glasses", "back"]),
   mesh: file, texture: file, icon: file,
 });
 

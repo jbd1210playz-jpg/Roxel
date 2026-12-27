@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { neon } from "@neondatabase/serverless";
 import { auth } from "@/auth";
+import { cleanPlace } from "../_roxel/studio/tree";
 import { DEFAULT_BANNER, PLUS } from "./catalog";
 
 export const db = () => neon(process.env.DATABASE_URL);
@@ -310,7 +311,11 @@ export async function getCalendar(userId) {
 }
 export const getBanner = cache(async () => (await db()`SELECT value FROM settings WHERE key = 'banner'`)[0]?.value ?? DEFAULT_BANNER);
 
-export const getPlace = async (experienceId) => (await db()`SELECT data FROM places WHERE experience_id = ${experienceId}`)[0]?.data ?? null;
+// Places saved before a property existed get its default here.
+export async function getPlace(experienceId) {
+  const [row] = await db()`SELECT data FROM places WHERE experience_id = ${experienceId}`;
+  return row ? cleanPlace(row.data) : null;
+}
 
 export const getLeaderboard = (experienceId) => db()`
   SELECT s.best, u.id, u.display_name FROM scores s JOIN users u ON u.id = s.user_id

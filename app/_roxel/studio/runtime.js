@@ -7,7 +7,7 @@ import { C3, CF, LIBS, TweenSpec, U2, V3, num, readValue } from "./values";
 
 const STUD = 0.35, R = 0.95, TALL = 5.1; // the figure is about 5 studs tall
 const SIGNALS = new Set(["Touched", "TouchEnded", "ChildAdded", "ChildRemoved", "Changed", "MouseButton1Click", "Activated", "MouseClick", "PlayerAdded", "PlayerRemoving", "CharacterAdded", "Died", "HealthChanged", "Heartbeat", "Stepped", "RenderStepped", "InputBegan", "InputEnded", "OnServerEvent", "OnClientEvent", "Event", "Completed", "Destroying"]);
-const EXTRA = { Player: {}, Humanoid: { WalkSpeed: 16, JumpPower: 50, Health: 100, MaxHealth: 100 }, RunService: {}, UserInputService: {}, TweenService: {}, Debris: {}, PlayerGui: {}, Backpack: {}, StarterPlayerScripts: {}, StarterCharacterScripts: {}, DataModel: {}, Tween: {}, Sound: {} };
+const EXTRA = { Player: {}, Humanoid: { WalkSpeed: 16, SprintSpeed: 0, JumpPower: 50, Health: 100, MaxHealth: 100 }, RunService: {}, UserInputService: {}, TweenService: {}, Debris: {}, PlayerGui: {}, Backpack: {}, StarterPlayerScripts: {}, StarterCharacterScripts: {}, DataModel: {}, Tween: {}, Sound: {} };
 
 class Signal {
   constructor(game) { this.game = game; this.links = []; this.waits = []; }
@@ -65,7 +65,7 @@ class Place {
     const each = (i) => {
       const live = i.inside(this.workspace);
       if (i.isPart && !i.body) {
-        if (live && !i.mesh) { i.mesh = partMesh(i.props); this.root.add(i.mesh); this.parts.add(i); this.fit(i); } else if (!live && i.mesh) { this.root.remove(i.mesh); if (i.mesh.userData.own) i.mesh.geometry.dispose(); i.mesh.material.dispose(); i.mesh = null; this.parts.delete(i); this.loose.delete(i); this.touching.delete(i); }
+        if (live && !i.mesh) { i.mesh = partMesh(i.props); this.root.add(i.mesh); this.parts.add(i); this.fit(i); } else if (!live && i.mesh) { this.root.remove(i.mesh); i.mesh.geometry.dispose(); i.mesh.userData.cover?.geometry.dispose(); i.mesh.material.dispose(); i.mesh = null; this.parts.delete(i); this.loose.delete(i); this.touching.delete(i); }
         if (i.mesh) i.props.Anchored ? this.loose.delete(i) : this.loose.add(i);
       }
       if (i.cls === "PointLight") this.glow(i);
@@ -196,7 +196,7 @@ class Place {
     this.p.set(at[0], at[1] + up + 0.05, at[2]); this.v.set(0, 0, 0); this.ground = null; this.dead = false; this.touching.clear();
     this.player.character?.destroy();
     const c = this.make("Model", this.player.name, null); this.player.character = c;
-    const sp = this.model.child("StarterPlayer").props, h = this.humanoid = this.make("Humanoid", "Humanoid", c); Object.assign(h.props, { WalkSpeed: sp.CharacterWalkSpeed, JumpPower: sp.CharacterJumpPower });
+    const sp = this.model.child("StarterPlayer").props, h = this.humanoid = this.make("Humanoid", "Humanoid", c); Object.assign(h.props, { WalkSpeed: sp.CharacterWalkSpeed, JumpPower: sp.CharacterJumpPower, SprintSpeed: sp.CharacterSprintSpeed ?? 0 });
     for (const n of ["HumanoidRootPart", "Head", "Torso"]) { const part = this.make("Part", n, c); part.body = true; part.props = { ...defaultsOf("Part"), Anchored: false }; }
     c.parent = this.workspace; this.workspace.children.push(c);
     this.playerGui.children.slice().forEach((k) => k.destroy());
@@ -223,7 +223,8 @@ class Place {
     if (!this.dead) {
       if (this.ground && this.parts.has(this.ground)) { p.x += this.ground.moveX; p.y += Math.max(0, this.ground.moveY); p.z += this.ground.moveZ; }
       this.flung = (this.flung ?? 0) - dt; const grip = this.flung > 0 ? 0 : this.ground ? 14 : 6;
-      v.x += (wish.x * h.WalkSpeed - v.x) * Math.min(1, grip * dt); v.z += (wish.z * h.WalkSpeed - v.z) * Math.min(1, grip * dt);
+      const pace = input.sprint && h.SprintSpeed > 0 ? h.SprintSpeed : h.WalkSpeed;
+      v.x += (wish.x * pace - v.x) * Math.min(1, grip * dt); v.z += (wish.z * pace - v.z) * Math.min(1, grip * dt);
       this.late = this.ground ? 0.1 : (this.late ?? 0) - dt;
       if (input.jump && this.late > 0 && h.JumpPower > 0) { v.y = h.JumpPower; this.late = 0; }
       v.y = Math.max(v.y - this.workspace.props.Gravity * dt, -260);
@@ -332,12 +333,13 @@ export function PlaceWorld(g, { place, look, log = () => {}, name }) {
   g.setHud({ ready: true });
   const hidden = { was: false };
   return {
+    blockers: () => [...world.parts].filter((i) => i.props.CanCollide && i.props.Transparency < 0.5).map((i) => i.mesh),
     control(dt, wish) {
       world.step(dt, wish, g.input);
       player.p.copy(world.p).multiplyScalar(STUD); player.ground = world.ground; player.v.copy(world.v).multiplyScalar(STUD);
       if (wish.lengthSq() > 0.01 && !world.dead) { const to = Math.atan2(wish.x, wish.z); player.yaw += Math.atan2(Math.sin(to - player.yaw), Math.cos(to - player.yaw)) * Math.min(1, 13 * dt); }
       const pace = Math.hypot(world.v.x, world.v.z) / 16; player.speed += (Math.min(1.4, pace) - player.speed) * Math.min(1, 10 * dt);
-      if (hidden.was !== world.dead) { hidden.was = world.dead; player.figure.group.visible = !world.dead; }
+      if (hidden.was !== world.dead) { hidden.was = world.dead; player.hidden = world.dead; }
     },
     die() { if (!world.dead) { world.humanoid.set("Health", 0); world.die(); } },
     stop: () => world.stop(),

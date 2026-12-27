@@ -126,7 +126,7 @@ function Report({ room, experience, signedIn }) {
 
 function Help({ genre }) {
   const racing = genre === "Racing";
-  const keys = [[racing ? "Drive" : "Move", "W A S D"], ...(racing ? [] : [["Jump", "Space"]]), ["Turn the camera", "Drag the mouse"], ["Zoom", "Mouse wheel"], ...(genre === "Battle" ? [["Push", "E or click"]] : []), ["Chat", "/"], ["People", "Tab"], ["This menu", "Esc"], ["Respawn", "R in this menu"], ["Leave", "L in this menu"], ["Fullscreen", "F11"]];
+  const keys = [[racing ? "Drive" : "Move", "W A S D"], ["Run", "Hold Shift"], ["Jump", "Space"], ...(racing ? [["Get in or out", "E"]] : []), ["Turn the camera", "Drag the mouse"], ["Zoom", "Mouse wheel (all the way in for first person)"], ...(genre === "Battle" ? [["Push", "E or click"]] : []), ["Chat", "/"], ["People", "Tab"], ["This menu", "Esc"], ["Respawn", "R in this menu"], ["Leave", "L in this menu"], ["Fullscreen", "F11"]];
   return <><h3 className="font-bold mb-3">Controls</h3><div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-x-2.5">{keys.map(([name, key]) => <div key={name} className={`${row} h-9 px-3 flex items-center text-sm`}><span className="flex-1 font-medium">{name}</span><span className="text-xs text-gray-400">{key}</span></div>)}</div></>;
 }
 

@@ -9,6 +9,7 @@ const FIT = {
   hat: [0.3, 0.36, (b, g) => { g.position.y += 0.058 - b.min.y; }],
   hair: [0.27, 0.34, (b, g) => { g.position.y += 0.155 - b.max.y; }],
   face: [0.19, 0.2, (b, g) => { g.position.y += 0.015 - (b.min.y + b.max.y) / 2; g.position.z += 0.122 - b.max.z; }],
+  glasses: [0.24, 0.1, (b, g) => { g.position.y += 0.033 - (b.min.y + b.max.y) / 2; g.position.z += 0.128 - b.max.z; }],
   back: [0.75, 0.8, (b, g) => { g.position.y += 0.32 - (b.min.y + b.max.y) / 2; g.position.z += -0.125 - b.max.z; }],
 };
 

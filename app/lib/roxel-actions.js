@@ -7,7 +7,7 @@ import { canSeeInventory, db, getFriendsForInvite, getMe, getProfile } from "./d
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { cleanChat } from "./chat";
 import { cleanPlace } from "../_roxel/studio/tree";
-import { DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
+import { DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -126,7 +126,7 @@ const fit = action(z.object({ itemId: id, adjust: z.object({ p: three, r: three,
 });
 export async function saveAdjust(input) { return fit(input); }
 
-const skin = action(z.enum(SKIN_COLORS), async (me, color, sql) => {
+const skin = action(z.string().regex(/^#[0-9a-f]{6}(,#[0-9a-f]{6}){5}$|^#[0-9a-f]{6}$/i, "Pick a color."), async (me, color, sql) => {
   await sql`UPDATE users SET skin_color = ${color} WHERE id = ${me.id}`;
 });
 export async function setSkinColor(color) { return skin(color); }

@@ -1,14 +1,14 @@
 // The Roxel game engine: physics, camera, lighting and the loop. Each genre's rules live in worlds.js.
 import * as THREE from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { buildFigure, pose } from "../three/figure";
+import { buildFigure } from "../three/figure";
+import { coverSurface, dressMaterial, shapeGeometry } from "../three/materials";
 import { loadModels } from "../three/models";
 import { WORLDS } from "./worlds";
 import { makeCrowd } from "./crowd";
 import { makeSounds } from "./sounds";
 
-const GRAVITY = 25, JUMP = 9.4, WALK = 6.3, HALF = 0.3, TALL = 1.75;
+const GRAVITY = 25, JUMP = 9.4, WALK = 6.3, SPRINT = 1.45, STUD = 0.5, HALF = 0.3, TALL = 1.75;
 export const PALETTES = [
   { sky: "#9cc9ee", fog: "#c9e1f2", ground: "#6f9a5b", solid: "#d9dee5", accent: "#2f6fde", warm: "#f2a541" },
   { sky: "#f3b58c", fog: "#f4cfae", ground: "#a77f55", solid: "#efe3d3", accent: "#c4502f", warm: "#ffd166" },
@@ -58,9 +58,9 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
   scene.add(sun, sun.target);
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 400);
 
-  const input = { x: 0, y: 0, jump: false, act: false };
+  const input = { x: 0, y: 0, jump: false, act: false, use: false, sprint: false };
   const cam = { yaw: 0, pitch: 0.3, distance: 6.2 };
-  const solids = [], updates = [], materials = new Map();
+  const solids = [], updates = [], materials = new Map(), partLooks = new Map();
   const material = (color, extra = {}) => {
     const key = color + JSON.stringify({ ...extra, map: extra.map?.uuid });
     if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra }));
@@ -89,8 +89,10 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     },
     // A box you can stand on. onTouch runs when the player lands on or bumps it.
     block(x, y, z, w, h, d, color, options = {}) {
-      const r = Math.min(0.12, w / 4, h / 4, d / 4);
-      const m = game.mesh(new RoundedBoxGeometry(w, h, d, 2, r), color, [x, y, z], options.look);
+      const { made = "Plastic", surface = Math.min(w, d) >= 1 && !options.look ? "Studs" : "Smooth" } = options, key = `${color}${made}`;
+      if (!options.look && !partLooks.has(key)) { const own = new THREE.MeshStandardMaterial(); dressMaterial(own, { Color: color, Material: made }); partLooks.set(key, own); }
+      const m = game.mesh(shapeGeometry("Block", [w, h, d], made, STUD), options.look ? color : partLooks.get(key), [x, y, z], options.look);
+      if (surface !== "Smooth") coverSurface(m, surface, [w, h, d], { Color: color }, STUD);
       const solid = { mesh: m, w: w / 2, h: h / 2, d: d / 2, v: new THREE.Vector3(), on: true, ...options };
       solids.push(solid);
       return solid;
@@ -98,7 +100,7 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     body(items, skin) {
       const figure = buildFigure({ skin, items });
       scene.add(figure.group);
-      const b = { figure, p: new THREE.Vector3(), v: new THREE.Vector3(), push: new THREE.Vector3(), yaw: Math.PI, ground: null, speed: 0, clock: Math.random() * 9 };
+      const b = { figure, p: new THREE.Vector3(), v: new THREE.Vector3(), push: new THREE.Vector3(), yaw: Math.PI, ground: null, speed: 0 };
       return b;
     },
     setHud(changes) { Object.assign(game.hud, changes); onHud({ ...game.hud }); },
@@ -133,12 +135,13 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
       }
       const pace = Math.hypot(b.v.x, b.v.z);
       if (wish.lengthSq() > 0.01) { const to = Math.atan2(wish.x, wish.z); b.yaw += Math.atan2(Math.sin(to - b.yaw), Math.cos(to - b.yaw)) * Math.min(1, 13 * dt); }
-      b.speed += (Math.min(1, pace / WALK) - b.speed) * Math.min(1, 10 * dt);
+      b.speed += (Math.min(1.45, pace / WALK) - b.speed) * Math.min(1, 10 * dt);
     },
     show(b, dt, extra = {}) {
-      b.clock += dt * (0.55 + b.speed * 0.55);
       b.figure.group.position.copy(b.p); b.figure.group.rotation.y = b.yaw;
-      pose(b.figure, { t: b.clock, speed: b.speed, air: !b.ground && Math.abs(b.v.y) > 2.5, ...extra });
+      const air = !b.ground && Math.abs(b.v.y) > 1.2; if (air) b.drop = Math.min(b.drop ?? 0, b.v.y);
+      b.figure.animator.update(dt, { speed: b.speed, air, rising: b.v.y > 1, hard: (b.drop ?? 0) < -11, ...extra });
+      if (!air) b.drop = 0;
     },
     tree(x, y, z, s = 1) {
       game.mesh(new THREE.CylinderGeometry(0.16 * s, 0.26 * s, 2.2 * s, 8), "#6b4a33", [x, y + 1.1 * s, z]);
@@ -164,7 +167,8 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
   let fps = 0, since = performance.now(), drawn = 0, shadowsOn = true;
   let lag = 0, count = 0, quality = 2; // steps down on slow devices
   let last = performance.now(), left = 0, frame = 0, paused = false;
-  const STEP = 1 / 60, eye = new THREE.Vector3(), aim = new THREE.Vector3();
+  const STEP = 1 / 60, eye = new THREE.Vector3(), aim = new THREE.Vector3(), toEye = new THREE.Vector3(), probe = new THREE.Raycaster(); let reach = cam.distance;
+  const walls = () => solids.filter((s) => s.on && s.mesh.isMesh).map((s) => s.mesh);
   function advance() {
     if (!game.over) game.time += STEP;
     const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
@@ -172,10 +176,10 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     if (wish.lengthSq() > 1) wish.normalize();
     if (game.over) wish.set(0, 0, 0);
     for (const u of updates) u(STEP);
-    if (world.control) world.control(STEP, wish); else game.step(player, wish, STEP, input.jump && !game.over, game.playerSpeed);
+    if (world.control && !world.onFoot?.()) world.control(STEP, wish); else game.step(player, wish, STEP, input.jump && !game.over, (game.playerSpeed ?? WALK) * (input.sprint ? SPRINT : 1));
     world.update?.(STEP);
-    if (player.p.y < (world.floor ?? -12) && !world.control) world.fall ? world.fall() : player.p.copy(game.spawn);
-    input.act = false;
+    if (player.p.y < (world.floor ?? -12) && (!world.control || world.onFoot?.())) world.fall ? world.fall() : player.p.copy(game.spawn);
+    input.act = input.use = false;
   }
   function tick(now) {
     frame = requestAnimationFrame(tick);
@@ -185,12 +189,18 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     left = Math.min(left + (now - last) / 1000, 0.1); last = now;
     let ran = 0;
     while (left >= STEP) { advance(); left -= STEP; ran += STEP; }
-    game.show(player, ran, world.pose ?? {});
+    game.show(player, ran, world.onFoot?.() ? {} : world.pose ?? {});
     crowd.update(ran, now / 1000);
     aim.set(player.p.x, player.p.y + 1.45, player.p.z);
     const k = Math.cos(cam.pitch) * cam.distance;
     eye.set(aim.x + Math.sin(cam.yaw) * k, aim.y + Math.sin(cam.pitch) * cam.distance, aim.z + Math.cos(cam.yaw) * k);
-    camera.position.lerp(eye, 1 - Math.exp(-16 * Math.max(ran, 0.001)));
+    // Walls and floors push the camera in, so it never looks through them.
+    toEye.copy(eye).sub(aim); const far = toEye.length(); probe.set(aim, toEye.normalize()); probe.near = 0; probe.far = far + 0.25;
+    const wall = probe.intersectObjects(world.blockers?.() ?? walls(), false)[0], room = wall ? Math.max(0.25, wall.distance - 0.25) : far;
+    reach += (room - reach) * (room < reach ? 1 : 1 - Math.exp(-7 * Math.max(ran, 0.001)));
+    eye.copy(aim).addScaledVector(toEye, Math.min(reach, far));
+    camera.position.lerp(eye, wall ? 1 : 1 - Math.exp(-16 * Math.max(ran, 0.001)));
+    player.figure.group.visible = Math.min(reach, far) > 0.75 && !player.hidden;
     if (world.cameraFloor !== undefined) camera.position.y = Math.max(camera.position.y, world.cameraFloor + 0.35);
     camera.lookAt(aim);
     sky.position.copy(player.p); clouds.position.set(player.p.x, player.p.y * 0.8, player.p.z); clouds.rotation.y += ran * 0.002;
@@ -209,7 +219,8 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     // Where the player is, for the others in this game.
     spot() { const g = player.figure.group; return { x: g.position.x, y: g.position.y, z: g.position.z, r: g.rotation.y, s: Math.min(2, Math.hypot(player.v.x, player.v.z) / WALK), a: !player.ground && Math.abs(player.v.y) > 2.5 }; },
     crowd, sounds,
-    canRespawn: !world.control || Boolean(world.die),
+    canRespawn: !world.control || Boolean(world.die) || Boolean(world.fall),
+    doing: () => player.figure.animator.doing,
     respawn() { if (game.over) return; if (world.die) world.die(); else if (world.fall) world.fall(); else { player.p.copy(game.spawn); player.v.set(0, 0, 0); } },
     shadows(on) { shadowsOn = on; sun.castShadow = on; scene.traverse((o) => { if (o.material) for (const m of [o.material].flat()) m.needsUpdate = true; }); },
     photo() { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/jpeg", 0.9); },

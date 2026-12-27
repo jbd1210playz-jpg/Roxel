@@ -1,6 +1,6 @@
 // The other people in this game. Their spots arrive about once a second, so they glide between them.
 import * as THREE from "three";
-import { buildFigure, pose } from "../three/figure";
+import { buildFigure } from "../three/figure";
 import { loadModels } from "../three/models";
 
 function label(text, { bubble = false } = {}) {
@@ -34,7 +34,7 @@ export function makeCrowd(game, { sit }) {
         let p = people.get(id);
         if (!p) {
           if (!name) continue;
-          p = { group: new THREE.Group(), tag: label(name), at: new THREE.Vector3(spot.x, spot.y, spot.z), clock: 0, speed: 0 };
+          p = { group: new THREE.Group(), tag: label(name), at: new THREE.Vector3(spot.x, spot.y, spot.z), speed: 0 };
           p.tag.position.y = 1.86; p.group.add(p.tag); p.group.position.copy(p.at); game.scene.add(p.group); people.set(id, p);
           loadModels(items).then(() => { if (people.get(id) !== p) return; p.figure = buildFigure({ skin, items }); p.group.add(p.figure.group); }).catch(() => {});
         }
@@ -54,9 +54,9 @@ export function makeCrowd(game, { sit }) {
         p.group.position.lerpVectors(p.from, p.at, p.t);
         if (!p.figure) continue;
         const moved = dt > 0 ? Math.hypot(p.group.position.x - before.x, p.group.position.z - before.z) / dt / game.WALK : 0;
-        p.speed += (Math.min(1, moved) - p.speed) * Math.min(1, 8 * dt); p.clock += dt * (0.55 + p.speed * 0.55);
+        p.speed += (Math.min(1.45, moved) - p.speed) * Math.min(1, 8 * dt);
         const g = p.figure.group; g.rotation.y += Math.atan2(Math.sin(p.turn - g.rotation.y), Math.cos(p.turn - g.rotation.y)) * Math.min(1, 8 * dt);
-        pose(p.figure, { t: p.clock, speed: p.speed, air: p.air && p.t < 1, sit });
+        p.figure.animator.update(dt, { speed: p.speed, air: p.air && p.t < 1, rising: p.group.position.y > before.y, sit });
       }
     },
   };

@@ -179,6 +179,12 @@ const schema = [
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS texture_id uuid REFERENCES assets(id)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
   `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
+  // Glasses used to be a kind of face.
+  `ALTER TABLE items DROP CONSTRAINT IF EXISTS items_type_check`,
+  `ALTER TABLE items ADD CONSTRAINT items_type_check CHECK (type IN ('hat','hair','face','glasses','shirt','pants','back'))`,
+  `UPDATE items SET type = 'glasses' WHERE type = 'face' AND style = 'shades'`,
+  `UPDATE equipped e SET slot = 'glasses' FROM items i WHERE i.id = e.item_id AND i.type = 'glasses' AND e.slot = 'face'`,
+
   // Daily Rox, Roxel Plus and invites.
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_day integer NOT NULL DEFAULT 0`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_on date`,
@@ -404,7 +410,10 @@ if (itemCount === 0) {
     ["Friendly Smile", "face", "smile", "#26282c", "#e2574c", 0, roxel, 12050],
     ["Big Grin", "face", "grin", "#26282c", "#ffffff", 30, roxel, 4110],
     ["Sly Wink", "face", "wink", "#26282c", "#e2574c", 40, kit, 1770],
-    ["Cool Shades", "face", "shades", "#17181b", "#5ac8fa", 110, nova, 3640],
+    ["Cool Shades", "glasses", "shades", "#17181b", "#5ac8fa", 110, nova, 3640],
+    ["Reading Rounds", "glasses", "round", "#8a5a2b", "#dfefff", 45, juno, 1290],
+    ["Sharp Squares", "glasses", "square", "#1d2025", "#dfefff", 45, kit, 1010],
+    ["Neon Visor", "glasses", "visor", "#ff4fa3", "#44e0ff", 160, nova, 740],
     ["Sleepy", "face", "sleepy", "#26282c", "#8fb7ff", 20, juno, 880],
     ["Whoa", "face", "surprised", "#26282c", "#b8404c", 20, kit, 530],
     ["Plain Tee", "shirt", "tee", "#f2f2f2", "#cfd3d8", 0, roxel, 10400],
@@ -448,6 +457,13 @@ if (itemCount === 0) {
       WHERE i.name = ANY(${names})
       ON CONFLICT DO NOTHING`;
   }
+}
+
+// Glasses that sites set up before the glasses slot don't have yet.
+for (const [name, style, color, color2, price] of [["Reading Rounds", "round", "#8a5a2b", "#dfefff", 45], ["Sharp Squares", "square", "#1d2025", "#dfefff", 45], ["Neon Visor", "visor", "#ff4fa3", "#44e0ff", 160]]) {
+  await sql`INSERT INTO items (name, description, type, style, color, color2, price, creator_id)
+    SELECT ${name}, ${`${name}, made for Roxel avatars. Demo item.`}, 'glasses', ${style}, ${color}, ${color2}, ${price}, ${roxel}
+    WHERE NOT EXISTS (SELECT 1 FROM items WHERE name = ${name} AND type = 'glasses')`;
 }
 
 const [{ count: limitedCount }] = await sql`SELECT count(*)::int AS count FROM items WHERE limited IS NOT NULL`;

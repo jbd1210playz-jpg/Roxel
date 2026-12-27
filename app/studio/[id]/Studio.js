@@ -19,7 +19,9 @@ const copy = (n) => ({ ...structuredClone(n), id: newId(), children: n.children.
 export default function Studio({ experience, saved, look }) {
   const [place, setPlace] = useState(() => saved ?? emptyPlace());
   const past = useRef([]), future = useRef([]), clip = useRef(null), spot = useRef(null);
-  const [selected, setSelected] = useState(null);
+  const [selected, setMain] = useState(null), [others, setOthers] = useState([]); // more than one with Shift
+  const setSelected = useCallback((id) => { setMain(id); setOthers([]); }, []);
+  const [wall, setWall] = useState({ height: 10, thick: 1, material: "Brick", surface: "Smooth", color: "#b06a4f" });
   const [tool, setTool] = useState("move");
   const [snap, setSnap] = useState(1);
   const [tabs, setTabs] = useState([]); // open scripts
@@ -34,9 +36,15 @@ export default function Studio({ experience, saved, look }) {
   const [seek, setSeek] = useState(""), [copied, setCopied] = useState(false);
   const node = useMemo(() => find(place.services, selected), [place, selected]);
   const script = tab && find(place.services, tab);
+  // Everything selected, leaving out things already inside something else that's selected.
+  const chosen = useMemo(() => { const all = [selected, ...others].map((id) => id && find(place.services, id)).filter((n) => n && !n.service); return all.filter((n) => !all.some((o) => o !== n && find(o.children, n.id))); }, [place, selected, others]);
+  const picked = useMemo(() => { const out = [], walk = (n) => { if (isPart(n)) out.push(n.id); n.children.forEach(walk); }; chosen.forEach(walk); return out; }, [chosen]);
+  const pick = (id, add) => { if (!add || !id || !selected) { setSelected(id); return; } if (id === selected) { setMain(others[0] ?? null); setOthers(others.slice(1)); } else if (others.includes(id)) setOthers(others.filter((x) => x !== id)); else { setOthers([selected, ...others]); setMain(id); } };
 
   const commit = useCallback((next) => { setPlace((now) => { const services = next(now.services); if (services === now.services) return now; past.current = [...past.current.slice(-79), now]; future.current = []; return { ...now, services }; }); setStatus("Unsaved changes"); }, []);
+  const TOOLKEYS = [...TOOLS, ["wall", "Wall", "5"], ["floor", "Floor", "6"]];
   const step = (from, to) => { if (!from.current.length) return; const next = from.current[from.current.length - 1]; from.current = from.current.slice(0, -1); setPlace((now) => { to.current = [...to.current, now]; return next; }); setStatus("Unsaved changes"); };
+  const changeMany = useCallback((all) => { if (Object.keys(all).length) commit((s) => { const walk = (list) => list.map((n) => { const kids = walk(n.children), same = kids.every((k, i) => k === n.children[i]); return all[n.id] ? { ...n, props: { ...n.props, ...all[n.id] }, children: kids } : same ? n : { ...n, children: kids }; }); return walk(s); }); }, [commit]);
   const change = useCallback((id, props) => commit((s) => edit(s, id, (n) => ({ ...n, props: { ...n.props, ...props } }))), [commit]);
   const show = (id) => { const up = new Set(open); for (let p = parentOf(place.services, id); p; p = parentOf(place.services, p.id)) up.add(p.id); setOpen(up); };
   const add = (into, thing) => { commit((s) => edit(s, into, (n) => ({ ...n, children: [...n.children, thing] }))); setOpen((o) => new Set(o).add(into)); setSelected(thing.id); if (isScript(thing)) openScript(thing.id); };
@@ -48,13 +56,16 @@ export default function Studio({ experience, saved, look }) {
     add(node && !solid && !(cls === "ScreenGui" && node.class !== "StarterGui") ? node.id : solid && node && ["Model", "Folder"].includes(node.class) ? node.id : service, thing); setMenu(null);
   };
   const drop = (name) => { const [into, thing] = TOOLBOX[name](); add(into, thing); setMenu(null); };
-  const remove = (id) => { const n = find(place.services, id); if (!n || n.service) return; commit((s) => edit(s, id, () => null)); setSelected(null); setTabs((t) => t.filter((x) => x !== id)); if (tab === id) setTab(null); };
-  const duplicate = () => { if (!node || node.service) return; const c = copy(node); add(parentOf(place.services, node.id).id, c); };
-  const keep = () => { if (node && !node.service) { clip.current = node; setCopied(true); } };
-  const cut = () => { if (node && !node.service) { keep(); remove(node.id); } };
-  const group = () => { if (!node || node.service) return; const model = { ...make("Model"), children: [node] }; commit((s) => edit(s, node.id, () => model)); setOpen((o) => new Set(o).add(model.id)); setSelected(model.id); };
-  const ungroup = () => { if (!node || !["Model", "Folder"].includes(node.class)) return; const up = parentOf(place.services, node.id); commit((s) => edit(s, up.id, (n) => ({ ...n, children: n.children.flatMap((c) => (c.id === node.id ? c.children : [c])) }))); setSelected(node.children[0]?.id ?? null); };
-  const paste = () => { if (clip.current) add(node?.service || (node && !isPart(node)) ? node.id : "Workspace", copy(clip.current)); };
+  const without = (s, ids) => ids.reduce((all, id) => edit(all, id, () => null), s);
+  const remove = (ids = chosen.map((n) => n.id)) => { if (!ids.length) return; const gone = ids.flatMap((id) => { const n = find(place.services, id), list = [], walk = (x) => { list.push(x.id); x.children.forEach(walk); }; if (n) walk(n); return list; }); commit((s) => without(s, ids)); setSelected(null); setTabs((t) => t.filter((x) => !gone.includes(x))); if (gone.includes(tab)) setTab(null); };
+  const addMany = (pairs) => { if (!pairs.length) return; commit((s) => pairs.reduce((all, [into, thing]) => edit(all, into, (n) => ({ ...n, children: [...n.children, thing] })), s)); setMain(pairs[0][1].id); setOthers(pairs.slice(1).map(([, t]) => t.id)); };
+  const duplicate = () => addMany(chosen.map((n) => [parentOf(place.services, n.id).id, copy(n)]));
+  const keep = () => { if (chosen.length) { clip.current = chosen; setCopied(true); } };
+  const cut = () => { keep(); remove(); };
+  const group = () => { if (!chosen.length) return; const model = { ...make("Model"), children: chosen }, into = parentOf(place.services, chosen[0].id).id; commit((s) => edit(without(s, chosen.map((n) => n.id)), into, (n) => ({ ...n, children: [...n.children, model] }))); setOpen((o) => new Set(o).add(model.id)); setSelected(model.id); };
+  const ungroup = () => { if (!node || !["Model", "Folder"].includes(node.class)) return; const up = parentOf(place.services, node.id); commit((s) => edit(s, up.id, (n) => ({ ...n, children: n.children.flatMap((c) => (c.id === node.id ? c.children : [c])) }))); setMain(node.children[0]?.id ?? null); setOthers(node.children.slice(1).map((c) => c.id)); };
+  const paste = () => { if (!clip.current) return; const into = node?.service || (node && !isPart(node)) ? node.id : "Workspace"; addMany(clip.current.map((n) => [into, copy(n)])); };
+  const drawn = (part) => add(node && ["Model", "Folder"].includes(node.class) ? node.id : "Workspace", make("Part", { Name: tool === "floor" ? "Floor" : "Wall", ...part, Color: wall.color, Material: wall.material, Surface: wall.surface }));
 
   const save = async (publish = false) => {
     setStatus("Saving…");
@@ -72,7 +83,7 @@ export default function Studio({ experience, saved, look }) {
     if (e.key === "F5") { e.preventDefault(); playing ? setPlaying(null) : play(); return; }
     if (playing || typing) return;
     if (cmd && e.key === "z") { e.preventDefault(); e.shiftKey ? step(future, past) : step(past, future); } else if (cmd && e.key === "y") { e.preventDefault(); step(future, past); } else if (cmd && e.key === "d") { e.preventDefault(); duplicate(); } else if (cmd && e.key === "c") { keep(); } else if (cmd && e.key === "x") cut(); else if (cmd && e.key === "v") paste(); else if (cmd && e.key === "g") { e.preventDefault(); group(); } else if (cmd && e.key === "u") { e.preventDefault(); ungroup(); }
-    else if (e.key === "Delete" || e.key === "Backspace") { if (node) remove(node.id); } else if (e.key === "f" && node) spot.current?.focus(node.id); else { const t = TOOLS.find(([, , k]) => k === e.key); if (t && !cmd) setTool(t[0]); }
+    else if (e.key === "Delete" || e.key === "Backspace") { remove(); } else if (e.key === "f" && node) spot.current?.focus(node.id); else { const t = TOOLKEYS.find(([, , k]) => k === e.key); if (t && !cmd) setTool(t[0]); }
   };
   useEffect(() => { const on = (e) => keys.current(e); window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on); }, []);
   useEffect(() => { if (status !== "Unsaved changes") return; const warn = (e) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [status]);
@@ -81,8 +92,8 @@ export default function Studio({ experience, saved, look }) {
 
   return (
     <div className="fixed inset-0 z-[55] bg-[#1b1c20] flex flex-col text-[14px]" onClick={() => setMenu(null)}>
-      <Ribbon name={experience.name} status={status} isPublic={isPublic} playing={playing} tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} node={node} clip={copied} panels={panels} setPanels={setPanels}
-        do={{ paste, copy: keep, cut, duplicate, remove: () => node && remove(node.id), group, ungroup, insert, play, stop: () => setPlaying(null), save: () => save(), publish: () => save(true), undo: () => step(past, future), redo: () => step(future, past), set: (p) => change(node.id, p), focus: () => spot.current?.focus(node.id), clear: () => setLog([]) }} />
+      <Ribbon name={experience.name} status={status} isPublic={isPublic} playing={playing} tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} wall={wall} setWall={setWall} node={node} part={picked.length ? find(place.services, picked[0]) : null} many={chosen.length} clip={copied} panels={panels} setPanels={setPanels}
+        do={{ paste, copy: keep, cut, duplicate, remove: () => remove(), group, ungroup, insert, play, stop: () => setPlaying(null), save: () => save(), publish: () => save(true), undo: () => step(past, future), redo: () => step(future, past), set: (p) => changeMany(Object.fromEntries(picked.map((id) => [id, p]))), focus: () => spot.current?.focus(node.id), clear: () => setLog([]) }} />
 
       <div className="flex-1 min-h-0 flex">
         {panels.toolbox && !playing && <Toolbox onPick={drop} onClose={() => setPanels({ ...panels, toolbox: false })} />}
@@ -92,7 +103,7 @@ export default function Studio({ experience, saved, look }) {
             {tabs.map((id) => { const n = find(place.services, id); return n && <span key={id} className={`flex items-center ${tab === id ? "bg-[#2b2e34]" : "text-gray-400"}`}><button type="button" role="tab" aria-selected={tab === id} className="pl-4 pr-1 h-full" onClick={() => setTab(id)}>{n.name}</button><button type="button" aria-label={`Close ${n.name}`} className="px-2 h-full" onClick={() => { setTabs(tabs.filter((t) => t !== id)); if (tab === id) setTab(null); }}>✕</button></span>; })}
           </div>
           <div className="flex-1 relative min-h-0">
-            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside onLog={addLog} /> : <Viewport place={place} selected={selected} tool={tool} snap={snap} grid={panels.grid} spot={spot} onChange={change} onSelect={(id) => { setSelected(id); if (id) show(id); }} />}
+            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside onLog={addLog} /> : <Viewport place={place} picked={picked} tool={tool} snap={snap} wall={wall} grid={panels.grid} spot={spot} onMany={changeMany} onDraw={drawn} onSelect={(id, more) => { pick(id, more); if (id) show(id); }} />}
             {script && <Editor key={script.id} source={script.props.Source} onChange={(Source) => change(script.id, { Source })} />}
           </div>
           {panels.output && <div className="h-36 shrink-0 border-t border-black bg-[#17181b] flex flex-col">
@@ -107,7 +118,7 @@ export default function Studio({ experience, saved, look }) {
           <input value={seek} onChange={(e) => setSeek(e.target.value)} placeholder="Search objects" aria-label="Search objects" className={`${cell} !w-auto m-2 !py-1`} />
           <div className="flex-1 min-h-0 overflow-y-auto pb-1" role="tree" aria-label="Explorer">
             {seek.trim() ? <Found nodes={place.services} text={seek.trim().toLowerCase()} selected={selected} onSelect={(id) => { setSelected(id); show(id); }} /> :
-            place.services.map((s) => <Branch key={s.id} node={s} depth={0} open={open} setOpen={setOpen} selected={selected} onSelect={setSelected} onOpen={(n) => (isScript(n) ? openScript(n.id) : spot.current?.focus(n.id))}
+            place.services.map((s) => <Branch key={s.id} node={s} depth={0} open={open} setOpen={setOpen} selected={selected} others={others} onSelect={pick} onOpen={(n) => (isScript(n) ? openScript(n.id) : spot.current?.focus(n.id))}
               onAdd={(n, e) => { e.stopPropagation(); setSelected(n.id); setMenu({ kind: "add", into: n.id, x: Math.min(window.innerWidth - 210, e.clientX), y: Math.min(window.innerHeight - 380, e.clientY) }); }}
               onDrop={(id, into) => { const n = find(place.services, id); if (!n || n.service || id === into || find(n.children, into)) return; commit((all) => edit(edit(all, id, () => null), into, (t) => ({ ...t, children: [...t.children, n] }))); }} />)}
           </div>
@@ -118,7 +129,7 @@ export default function Studio({ experience, saved, look }) {
           </>}
         </div>}
       </div>
-      <div className="h-6 shrink-0 bg-[#1f2025] border-t border-black flex items-center gap-5 px-3 text-[11px] text-gray-400"><span>{playing ? "Testing. Press F5 to stop." : node ? `Selected: ${node.name}` : "Nothing selected"}</span><span className="ml-auto">Drag to turn · right drag to pan · wheel to zoom · F to focus</span></div>
+      <div className="h-6 shrink-0 bg-[#1f2025] border-t border-black flex items-center gap-5 px-3 text-[11px] text-gray-400"><span>{playing ? "Testing. Press F5 to stop." : chosen.length > 1 ? `${chosen.length} selected` : node ? `Selected: ${node.name}` : "Nothing selected"}</span><span className="ml-auto">{tool === "wall" ? "Drag on the ground to draw a wall · right drag to turn the camera" : tool === "floor" ? "Drag on the ground to draw a floor · right drag to turn the camera" : "Drag to turn · right drag to pan · wheel to zoom · Shift+click to select more · F to focus"}</span></div>
 
       {menu && (
         <div className="fixed z-[70] insert-menu w-[200px] max-h-[370px] overflow-y-auto bg-[#2b2e34] border border-black rounded-lg py-1 shadow-xl" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
@@ -154,20 +165,20 @@ function Found({ nodes, text, selected, onSelect }) {
   return all.slice(0, 200).map((n) => <button key={n.id} type="button" role="treeitem" aria-selected={selected === n.id} onClick={() => onSelect(n.id)} className={`w-full flex items-center h-6 px-3 text-[13px] text-left ${selected === n.id ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`}><span className="w-6"><ObjectIcon cls={n.class} service={n.service} /></span><span className="truncate">{n.name}</span></button>);
 }
 
-function Branch({ node, depth, open, setOpen, selected, onSelect, onOpen, onAdd, onDrop }) {
+function Branch({ node, depth, open, setOpen, selected, others, onSelect, onOpen, onAdd, onDrop }) {
   const isOpen = open.has(node.id);
   const row = useRef(null);
   useEffect(() => { if (selected === node.id) row.current?.scrollIntoView({ block: "nearest" }); }, [selected, node.id]);
   const toggle = () => { const next = new Set(open); isOpen ? next.delete(node.id) : next.add(node.id); setOpen(next); };
   return (
-    <div role="treeitem" aria-expanded={node.children.length ? isOpen : undefined} aria-selected={selected === node.id}>
+    <div role="treeitem" aria-expanded={node.children.length ? isOpen : undefined} aria-selected={selected === node.id || others.includes(node.id)}>
       <div ref={row} draggable={!node.service} onDragStart={(e) => e.dataTransfer.setData("text/plain", node.id)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(e.dataTransfer.getData("text/plain"), node.id); }}
-        className={`group flex items-center h-6 pr-2 cursor-default ${selected === node.id ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`} style={{ paddingLeft: 6 + depth * 14 }} onClick={() => onSelect(node.id)} onDoubleClick={() => onOpen(node)}>
+        className={`group flex items-center h-6 pr-2 cursor-default ${selected === node.id || others.includes(node.id) ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`} style={{ paddingLeft: 6 + depth * 14 }} onClick={(e) => onSelect(node.id, e.shiftKey || e.ctrlKey || e.metaKey)} onDoubleClick={() => onOpen(node)}>
         <button type="button" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"} className={`w-4 text-[10px] text-gray-400 ${node.children.length ? "" : "invisible"}`} onClick={(e) => { e.stopPropagation(); toggle(); }}>{isOpen ? "▼" : "▶"}</button>
         <span className="w-5 text-center"><ObjectIcon cls={node.class} service={node.service} /></span><span className="truncate flex-1 text-[13px]">{node.name}</span>
         <button type="button" aria-label={`Add to ${node.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-1 text-gray-300 hover:text-white" onClick={(e) => onAdd(node, e)}>＋</button>
       </div>
-      {isOpen && node.children.map((c) => <Branch key={c.id} node={c} depth={depth + 1} {...{ open, setOpen, selected, onSelect, onOpen, onAdd, onDrop }} />)}
+      {isOpen && node.children.map((c) => <Branch key={c.id} node={c} depth={depth + 1} {...{ open, setOpen, selected, others, onSelect, onOpen, onAdd, onDrop }} />)}
     </div>
   );
 }
@@ -184,7 +195,7 @@ function TextCell({ value, onCommit, label }) {
   useEffect(() => setText(value), [value]);
   return <input className={cell} aria-label={label} value={text} maxLength={label === "Name" ? 60 : 2000} onChange={(e) => setText(e.target.value)} onBlur={() => text !== value && onCommit(text)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
 }
-const CATEGORY = { Color: "Appearance", Material: "Appearance", Transparency: "Appearance", Shape: "Appearance", Brightness: "Appearance", Ambient: "Appearance", FogColor: "Appearance", FogEnd: "Appearance", ClockTime: "Appearance", BackgroundColor3: "Appearance", BackgroundTransparency: "Appearance", CornerRadius: "Appearance", TextColor3: "Appearance", TextSize: "Appearance", Visible: "Appearance", Range: "Appearance", Position: "Transform", Size: "Transform", Orientation: "Transform", AnchorPoint: "Transform", Anchored: "Behavior", CanCollide: "Behavior", Enabled: "Behavior", Gravity: "Behavior", RespawnTime: "Behavior", CharacterWalkSpeed: "Behavior", CharacterJumpPower: "Behavior", MaxActivationDistance: "Behavior" };
+const CATEGORY = { Color: "Appearance", Material: "Appearance", Transparency: "Appearance", Shape: "Appearance", Brightness: "Appearance", Ambient: "Appearance", FogColor: "Appearance", FogEnd: "Appearance", ClockTime: "Appearance", BackgroundColor3: "Appearance", BackgroundTransparency: "Appearance", CornerRadius: "Appearance", TextColor3: "Appearance", TextSize: "Appearance", Visible: "Appearance", Range: "Appearance", Position: "Transform", Size: "Transform", Orientation: "Transform", AnchorPoint: "Transform", Anchored: "Behavior", CanCollide: "Behavior", Enabled: "Behavior", Gravity: "Behavior", RespawnTime: "Behavior", CharacterWalkSpeed: "Behavior", CharacterJumpPower: "Behavior", CharacterSprintSpeed: "Behavior", Surface: "Appearance", MaxActivationDistance: "Behavior" };
 function Properties({ node, onName, onChange }) {
   const [text, setText] = useState(""), [shut, setShut] = useState(() => new Set());
   const field = (key, [type, , options]) => {

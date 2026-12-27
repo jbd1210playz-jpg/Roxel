@@ -3,7 +3,8 @@ export const SERVICES = ["Workspace", "Players", "Lighting", "ReplicatedFirst", 
 
 const base = { Position: ["v3", [0, 0, 0]], Size: ["v3", [4, 1, 2]], Orientation: ["v3", [0, 0, 0]] };
 const part = {
-  ...base, Color: ["color", "#a3a2a5"], Material: ["enum", "Plastic", ["Plastic", "SmoothPlastic", "Neon", "Metal", "Wood", "Grass", "Glass", "Concrete", "Brick", "Fabric", "Ice"]],
+  ...base, Color: ["color", "#a3a2a5"], Material: ["enum", "Plastic", ["Plastic", "SmoothPlastic", "Neon", "Glass", "Metal", "DiamondPlate", "Wood", "WoodPlanks", "Brick", "Cobblestone", "Concrete", "Slate", "Marble", "Grass", "Sand", "Ice", "Fabric"]],
+  Surface: ["enum", "Smooth", ["Smooth", "Studs", "Inlets", "Grid"]],
   Transparency: ["number", 0], Anchored: ["bool", true], CanCollide: ["bool", true],
 };
 const box = {
@@ -16,7 +17,7 @@ const script = { Source: ["source", ""], Enabled: ["bool", true] };
 // class: [icon letter color, properties]
 export const CLASSES = {
   Part: { icon: "▣", color: "#8ab4f8", props: { Shape: ["enum", "Block", ["Block", "Ball", "Cylinder", "Wedge"]], ...part } },
-  SpawnLocation: { icon: "✦", color: "#7ee0a3", props: { ...part, Size: ["v3", [6, 1, 6]], Color: ["color", "#5f6670"] } },
+  SpawnLocation: { icon: "✦", color: "#7ee0a3", props: { ...part, Size: ["v3", [6, 1, 6]], Color: ["color", "#5f6670"], Surface: ["enum", "Studs", part.Surface[2]] } },
   Model: { icon: "❒", color: "#f2b866", props: {} },
   Folder: { icon: "▤", color: "#f2d066", props: {} },
   Script: { icon: "≡", color: "#8ab4f8", props: script },
@@ -40,7 +41,7 @@ export const SERVICE_PROPS = {
   Workspace: { Gravity: ["number", 196.2] },
   Players: { RespawnTime: ["number", 3] },
   Lighting: { ClockTime: ["number", 14], Brightness: ["number", 2], Ambient: ["color", "#8a8f98"], FogColor: ["color", "#c9e1f2"], FogEnd: ["number", 900] },
-  StarterPlayer: { CharacterWalkSpeed: ["number", 16], CharacterJumpPower: ["number", 50] },
+  StarterPlayer: { CharacterWalkSpeed: ["number", 16], CharacterJumpPower: ["number", 50], CharacterSprintSpeed: ["number", 0] },
 };
 export const propsOf = (node) => (node.service ? SERVICE_PROPS[node.class] ?? {} : CLASSES[node.class].props);
 export const defaultsOf = (cls) => Object.fromEntries(Object.entries(CLASSES[cls].props).map(([k, [, v]]) => [k, structuredClone(v)]));
@@ -55,15 +56,27 @@ export function emptyPlace() {
   const services = SERVICES.map((name) => ({ id: name, class: name, name, service: true, props: Object.fromEntries(Object.entries(SERVICE_PROPS[name] ?? {}).map(([k, [, v]]) => [k, v])), children: [] }));
   const place = { version: 1, services };
   services[0].children.push(
-    make("Part", { Name: "Baseplate", Position: [0, -8, 0], Size: [200, 16, 200], Color: "#5b8a55", Material: "Grass" }),
+    make("Part", { Name: "Baseplate", Position: [0, -8, 0], Size: [200, 16, 200], Color: "#5b8a55", Surface: "Studs" }),
     make("SpawnLocation", { Position: [0, 0.5, 0] }),
   );
   services[5].children.push(make("Script", { Source: 'print("Hello from Roxel!")\n' }));
   return place;
 }
 
+const BRICK = { Color: "#b06a4f", Material: "Brick" };
+const wall = (Name, Size, Position, look) => make("Part", { Name, Size, Position, ...look });
 // Things to drop in, with working scripts to learn from.
 export const TOOLBOX = {
+  "Brick wall": () => ["Workspace", wall("Brick wall", [16, 10, 1], [0, 5, -14], { Color: "#a5533f", Material: "Brick" })],
+  "Studded wall": () => ["Workspace", wall("Studded wall", [16, 8, 2], [0, 4, 14], { Color: "#3f77c9", Surface: "Studs" })],
+  "Doorway": () => ["Workspace", make("Model", { Name: "Doorway" }, [wall("Left", [5, 10, 1], [-5.5, 5, -18], BRICK), wall("Right", [5, 10, 1], [5.5, 5, -18], BRICK), wall("Top", [6, 3, 1], [0, 8.5, -18], BRICK)])],
+  "Window wall": () => ["Workspace", make("Model", { Name: "WindowWall" }, [wall("Bottom", [16, 3, 1], [0, 1.5, -22], BRICK), wall("Top", [16, 3, 1], [0, 8.5, -22], BRICK), wall("Left", [5, 4, 1], [-5.5, 5, -22], BRICK), wall("Right", [5, 4, 1], [5.5, 5, -22], BRICK), wall("Glass", [6, 4, 0.4], [0, 5, -22], { Color: "#bfe4ff", Material: "Glass" })])],
+  "Stairs": () => ["Workspace", make("Model", { Name: "Stairs" }, Array.from({ length: 10 }, (_, i) => wall(`Step${i + 1}`, [8, 1, 2], [18, 0.5 + i, -i * 2], { Color: "#b9b3a7", Surface: "Studs" })))],
+  "House": () => ["Workspace", make("Model", { Name: "House" }, [
+    wall("Floor", [24, 1, 20], [-34, 0.5, 0], { Color: "#9a6b43", Material: "WoodPlanks" }), wall("Back", [24, 11, 1], [-34, 6.5, -9.5], BRICK), wall("LeftWall", [1, 11, 18], [-45.5, 6.5, 0], BRICK), wall("RightWall", [1, 11, 18], [-22.5, 6.5, 0], BRICK),
+    wall("FrontLeft", [9, 11, 1], [-41.5, 6.5, 9.5], BRICK), wall("FrontRight", [9, 11, 1], [-26.5, 6.5, 9.5], BRICK), wall("OverDoor", [6, 3, 1], [-34, 10.5, 9.5], BRICK),
+    make("Part", { Name: "RoofFront", Shape: "Wedge", Size: [26, 7, 11], Position: [-34, 15.5, 5.5], Color: "#7a3b32", Material: "Slate" }), make("Part", { Name: "RoofBack", Shape: "Wedge", Size: [26, 7, 11], Position: [-34, 15.5, -5.5], Orientation: [0, 180, 0], Color: "#7a3b32", Material: "Slate" }),
+  ])],
   "Kill brick": () => ["Workspace", make("Part", { Name: "KillBrick", Position: [12, 0.5, 0], Size: [8, 1, 8], Color: "#e23b3b", Material: "Neon" }, [make("Script", { Source: `local brick = script.Parent
 
 brick.Touched:Connect(function(hit)

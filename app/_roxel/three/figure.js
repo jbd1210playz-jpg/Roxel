@@ -4,11 +4,13 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { model } from "./models";
 import { cached, surface } from "./shapes";
+import { Animator, HIP_HEIGHT, apply, choose } from "./animations";
+import { ATTACHMENTS, POINT_OF } from "./attachments";
+import { bodyColors } from "../../lib/catalog";
 
 // ---- measurements (metres) ----
 const BODY = [0.4, 0.54, 0.22], ARM = [0.125, 0.52, 0.15], LEG = [0.172, 0.76, 0.185]; // width, height, depth
 const EDGE = 0.034, SHOULDER = BODY[0] / 2 + ARM[0] / 2 + 0.014, HIP = LEG[0] / 2 + 0.008;
-export const HIP_HEIGHT = 0.785;
 // The head is a ball, measured in its own units and scaled up by HEAD_SIZE.
 const BALL = 0.113, MID = 0.02, TOP = MID + BALL, HEAD_SIZE = 1.5;
 
@@ -102,18 +104,28 @@ const faceGeo = () => geo("face", () => surface((u, v) => headPoint((u - 0.5) * 
 
 function buildFace(head, item) {
   const face = item ?? { style: "smile", color: "#23262b", color2: "#e2574c" };
-  const map = faceTexture({ ...face, style: face.style === "shades" ? "smile" : face.style, color: face.style === "shades" ? "#23262b" : face.color });
+  const map = faceTexture(face.style === "shades" ? { ...face, style: "smile", color: "#23262b" } : face);
   add(head, faceGeo(), mat(`face${map.id}`, () => new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }))).castShadow = false;
-  if (face.style === "shades" && !face.mesh_id) {
-    head = holder(head, "face", face.adjust);
-    const lens = mat(`lens${face.color2}`, () => new THREE.MeshPhysicalMaterial({ color: "#0d0f12", roughness: 0.06, metalness: 0.4, clearcoat: 1, envMapIntensity: 1.6, sheen: 0.35, sheenColor: new THREE.Color(face.color2) }));
-    const frame = plastic(face.color, 0.3);
-    for (const s of [-1, 1]) {
-      add(head, geo(`lens${s}`, () => surface((u, v) => { const a = s * (0.1 + u * 0.78), k = Math.sin(Math.PI * Math.min(u * 1.02, 1)); return headPoint(a, 0.03 + (v - 0.5) * (0.036 + 0.024 * k), 0.013); }, 24, 10, { closed: false })), mat(`${lens.uuid}2`, () => { const m = lens.clone(); m.side = THREE.DoubleSide; return m; }));
-      add(head, geo(`arm${s}`, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([0.8, 1.1, 1.4, 1.75].map((a) => new THREE.Vector3(...headPoint(s * a, 0.036, 0.01)))), 20, 0.0035, 8)), frame);
-    }
-    add(head, geo("bridge", () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([-0.85, -0.4, 0, 0.4, 0.85].map((a) => new THREE.Vector3(...headPoint(a, 0.054, 0.013)))), 40, 0.0036, 8)), frame);
+}
+
+// ---- glasses ----
+// Each style is an outline per lens, drawn around the ball from the nose outwards: u across, v around the edge.
+const LENSES = {
+  shades: (a) => [0.1 + 0.39 * (1 + Math.cos(a)), 0.03 + Math.sin(a) * 0.027],
+  round: (a) => [0.41 + 0.3 * Math.cos(a), 0.032 + 0.034 * Math.sin(a)],
+  square: (a) => { const c = Math.cos(a), n = Math.sin(a), k = 1 / Math.max(Math.abs(c), Math.abs(n)) ** 0.8; return [0.42 + 0.3 * c * k, 0.032 + 0.026 * n * k]; },
+  visor: (a) => [0.42 + 0.46 * Math.cos(a), 0.032 + 0.026 * Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.5],
+};
+function buildGlasses(head, { style, color, color2 }) {
+  const outline = LENSES[style] ?? LENSES.shades, dark = style === "shades" || style === "visor", frame = plastic(color, 0.3);
+  const lens = mat(`lens${dark}${color2}`, () => new THREE.MeshPhysicalMaterial(dark ? { color: "#0d0f12", roughness: 0.06, metalness: 0.4, clearcoat: 1, envMapIntensity: 1.6, sheen: 0.35, sheenColor: new THREE.Color(color2), side: THREE.DoubleSide } : { color: color2, roughness: 0.05, transparent: true, opacity: 0.28, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
+  const tube = (key, points, thick, closed = false) => add(head, geo(key, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points().map((p) => new THREE.Vector3(...p)), closed), 48, thick, 8, closed)), frame);
+  for (const s of [-1, 1]) {
+    add(head, geo(`lens${style}${s}`, () => surface((u, v) => { const [x, y] = outline(v * Math.PI * 2), [cx, cy] = [0.42, 0.031]; return headPoint(s * (cx + (x - cx) * u), cy + (y - cy) * u, 0.013); }, 8, 48, { closed: false })), lens).castShadow = false;
+    tube(`rim${style}${s}`, () => Array.from({ length: 24 }, (_, i) => { const [x, y] = outline((i / 24) * Math.PI * 2); return headPoint(s * x, y, 0.0135); }), dark ? 0.0028 : 0.0036, true);
+    tube(`temple${s}`, () => [0.78, 1.1, 1.4, 1.75].map((a) => headPoint(s * a, 0.036, 0.011)), 0.0035);
   }
+  tube("bridge", () => [-0.16, 0, 0.16].map((a) => headPoint(a, 0.044, 0.015)), 0.0038);
 }
 
 // ---- hair ----
@@ -311,11 +323,10 @@ function buildShoe(leg) {
   wrap(leg, LEG, 0.9, 1, 0.012, plastic("#23262b", 0.6)); wrap(leg, LEG, 0.965, 1, 0.017, plastic("#eceff2", 0.7));
 }
 
-// Each slot turns and scales around its own middle. Sliders run from -1 to 1.
-const SLOTS = { hat: { at: [0, 0.09, 0], reach: 0.15 }, hair: { at: [0, 0.05, 0], reach: 0.1 }, face: { at: [0, 0.02, 0.09], reach: 0.08 }, back: { at: [0, 0.3, -0.15], reach: 0.35 } };
+// Moves an item around its attachment point. Sliders run from -1 to 1.
 function holder(parent, slot, adjust) {
   if (!adjust) return parent;
-  const { at, reach } = SLOTS[slot], outer = new THREE.Group(), inner = new THREE.Group();
+  const { at, reach } = ATTACHMENTS[POINT_OF[slot]], outer = new THREE.Group(), inner = new THREE.Group();
   outer.position.set(...at.map((v, i) => v + adjust.p[i] * reach));
   outer.rotation.set(...adjust.r.map((v) => v * Math.PI));
   outer.scale.set(...adjust.s.map((v) => 2.5 ** v));
@@ -330,44 +341,47 @@ function uploaded(parent, item) {
 
 const COVERS = ["cap", "beanie", "wizard"];
 
-// Builds a posed figure. Returns { group, joints }. group stands on y = 0 and faces +z.
+// What draws each kind of accessory.
+const BUILDERS = { hair: buildHair, hat: buildHat, glasses: buildGlasses, back: buildBack };
+
+// Builds a posed figure: six parts (head, torso, two arms, two legs) on joints, with everything worn attached to them.
+// skin is one color, or six separated by commas: head, torso, left arm, right arm, left leg, right leg.
+// Returns { group, joints, points, animator }. group stands on y = 0 and faces +z.
 export function buildFigure({ skin = "#e8b48c", items = [], only = null } = {}) {
   const worn = Object.fromEntries(items.map((i) => [i.type, i]));
-  const group = new THREE.Group(), joints = {};
+  if (worn.face?.style === "shades" && !worn.face.mesh_id && !worn.glasses) worn.glasses = { ...worn.face, type: "glasses" };
+  const group = new THREE.Group(), joints = {}, points = {};
   const joint = (name, parent, ...p) => { const g = new THREE.Group(); g.position.set(...p); parent.add(g); joints[name] = g; return g; };
   const hips = joint("hips", group, 0, HIP_HEIGHT, 0), chest = joint("chest", hips, 0, 0, 0);
   const neck = joint("neck", chest, 0, BODY[1], 0), head = joint("head", neck, 0, (BALL - MID) * HEAD_SIZE - 0.006, 0);
   head.scale.setScalar(HEAD_SIZE);
-  const sk = skinMat(skin), show = (part) => !only || only.includes(part), base = cloth("#50565f"); // grey where nothing is worn
+  const c = bodyColors(skin), show = (part) => !only || only.includes(part), base = cloth("#50565f"); // grey where nothing is worn, until the parts get their own colors
+  const own = (key, dressed) => (dressed || c.each ? skinMat(c[key]) : base);
   for (const [n, s] of [["L", 1], ["R", -1]]) {
     const arm = joint(`arm${n}`, chest, s * SHOULDER, BODY[1] - 0.03, 0), leg = joint(`leg${n}`, hips, s * HIP, -0.012, 0);
-    if (show("arms")) wrap(arm, ARM, 0, 1, 0, sk);
-    if (show("legs")) { wrap(leg, LEG, 0, 1, 0, worn.pants ? sk : base); buildShoe(leg); }
+    if (show("arms")) wrap(arm, ARM, 0, 1, 0, skinMat(c[`arm${n}`]));
+    if (show("legs")) { wrap(leg, LEG, 0, 1, 0, own(`leg${n}`, worn.pants)); buildShoe(leg); }
   }
-  if (show("body")) wrap(chest, BODY, 0, 1, 0, worn.shirt ? sk : base);
-  if (show("head")) add(head, geo("head", () => new THREE.SphereGeometry(BALL, 48, 36)), sk, { p: [0, MID, 0] });
-  const rig = { group, joints };
+  if (show("body")) wrap(chest, BODY, 0, 1, 0, own("torso", worn.shirt));
+  if (show("head")) add(head, geo("head", () => new THREE.SphereGeometry(BALL, 48, 36)), skinMat(c.head), { p: [0, MID, 0] });
+  for (const [name, { joint: on, at }] of Object.entries(ATTACHMENTS)) { const g = new THREE.Group(); g.name = `${name}Attachment`; g.position.set(...at); joints[on].add(g); points[name] = g; }
+  const rig = { group, joints, points };
   if (worn.pants) buildPants(rig, worn.pants);
   if (worn.shirt) buildShirt(rig, worn.shirt);
   if (show("face")) { buildFace(head, worn.face?.mesh_id ? null : worn.face); if (worn.face?.mesh_id) uploaded(head, worn.face); }
-  if (worn.hair) worn.hair.mesh_id ? uploaded(head, worn.hair) : buildHair(holder(head, "hair", worn.hair.adjust), worn.hair, Boolean(worn.hat && !worn.hat.mesh_id && !worn.hat.adjust && COVERS.includes(worn.hat.style)));
-  if (worn.hat) worn.hat.mesh_id ? uploaded(head, worn.hat) : buildHat(holder(head, "hat", worn.hat.adjust), worn.hat);
-  if (worn.back) worn.back.mesh_id ? uploaded(chest, worn.back) : buildBack(holder(chest, "back", worn.back.adjust), worn.back);
+  const covered = Boolean(worn.hat && !worn.hat.mesh_id && !worn.hat.adjust && COVERS.includes(worn.hat.style));
+  for (const [type, build] of Object.entries(BUILDERS)) {
+    const item = worn[type], parent = joints[ATTACHMENTS[POINT_OF[type]].joint];
+    if (item) item.mesh_id ? uploaded(parent, item) : build(holder(parent, type, item.adjust), item, covered);
+  }
+  rig.animator = new Animator(joints);
   pose(rig, { t: 0 });
   return rig;
 }
 
-// Moves the joints. t in seconds, speed 0..1 (walk to run), air = off the ground, wave 0..1
-export function pose({ joints: j }, { t = 0, speed = 0, air = false, wave = 0, sit = false } = {}) {
-  const breathe = Math.sin(t * 1.7), step = Math.sin(t * 10.5), k = Math.min(speed, 1);
-  j.hips.position.y = HIP_HEIGHT + breathe * 0.002 + Math.abs(Math.cos(t * 10.5)) * 0.035 * k - 0.02 * k;
-  j.hips.rotation.set(0.07 * k, 0.07 * step * k, 0);
-  j.chest.rotation.set(0.03 * k + breathe * 0.005, -0.12 * step * k, 0);
-  j.head.rotation.set(-0.06 * k, Math.sin(t * 0.6) * 0.09 * (1 - k), 0.03 * step * k);
-  for (const [n, s] of [["L", 1], ["R", -1]]) {
-    const swing = step * s;
-    j[`leg${n}`].rotation.set(sit ? -1.5 : air ? (s > 0 ? -0.55 : 0.4) : -swing * 0.8 * k, 0, 0);
-    j[`arm${n}`].rotation.set(sit ? -1.15 : air ? -0.4 : swing * 0.95 * k, 0, s * (0.045 + (air ? 0.75 : 0) + breathe * 0.012));
-  }
-  if (wave) j.armR.rotation.set(-0.15 * wave, 0, -0.045 - (2.45 + 0.3 * Math.sin(t * 9)) * wave);
+// One still moment, for pictures and for figures that aren't in a game. wave blends in from 0 to 1.
+export function pose({ joints }, { t = 0, wave = 0, ...state } = {}) {
+  const weights = choose(state);
+  if (wave) { for (const k in weights) weights[k] *= 1 - wave; weights.wave = wave; }
+  apply(joints, weights, t);
 }

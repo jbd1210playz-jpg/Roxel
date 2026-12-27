@@ -32,10 +32,10 @@ export function makeRenderer(options) {
 // view: [look-at height, distance out, half height shown, turn, camera lift, sideways]
 const VIEWS = {
   full: [0.85, 0.92, 0.32, 0.12], head: [1.5, 0.27, 0.32, 0.08], hat: [1.6, 0.3, 0.45, 0.16], hair: [1.52, 0.27, 0.5, 0.12],
-  face: [1.49, 0.21, 0.2, 0.02], shirt: [1.07, 0.38, 0.4, 0.12], pants: [0.5, 0.52, 0.4, 0.1], back: [1.05, 0.72, Math.PI - 0.45, 0.12],
+  face: [1.49, 0.21, 0.2, 0.02], glasses: [1.5, 0.2, 0.35, 0.06], shirt: [1.07, 0.38, 0.4, 0.12], pants: [0.5, 0.52, 0.4, 0.1], back: [1.05, 0.72, Math.PI - 0.45, 0.12],
 };
 const MANNEQUIN = "#8d939c";
-const PARTS = { hat: ["head"], hair: ["head"], face: ["head", "face"], shirt: ["body", "arms", "head"], pants: ["legs", "body"], back: ["body", "arms", "head", "legs"] };
+const PARTS = { hat: ["head"], hair: ["head"], face: ["head", "face"], glasses: ["head"], shirt: ["body", "arms", "head"], pants: ["legs", "body"], back: ["body", "arms", "head", "legs"] };
 
 let shared;
 function studio() {

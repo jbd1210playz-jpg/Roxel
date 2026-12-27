@@ -2,7 +2,8 @@
 export const ITEM_TYPES = {
   hat: { label: "Hats", one: "Hat", styles: ["cap", "beanie", "crown", "wizard", "headphones", "antenna", "party"] },
   hair: { label: "Hair", one: "Hair", styles: ["spikes", "bob", "curls", "bun"] },
-  face: { label: "Faces", one: "Face", styles: ["smile", "grin", "wink", "shades", "sleepy", "surprised"] },
+  face: { label: "Faces", one: "Face", styles: ["smile", "grin", "wink", "sleepy", "surprised"] },
+  glasses: { label: "Glasses", one: "Glasses", styles: ["shades", "round", "square", "visor"] },
   shirt: { label: "Shirts", one: "Shirt", styles: ["tee", "stripes", "hoodie", "jacket", "star"] },
   pants: { label: "Pants", one: "Pants", styles: ["jeans", "shorts", "joggers", "checks"] },
   back: { label: "Back", one: "Back accessory", styles: ["wings", "cape", "backpack"] },
@@ -10,12 +11,19 @@ export const ITEM_TYPES = {
 
 // What the figure needs to draw an item.
 export const drawable = ({ type, style, color, color2, mesh_id, texture_id, icon_id, adjust }) => ({ type, style, color, color2, ...(mesh_id && { mesh_id, texture_id, icon_id }), ...(adjust && { adjust }) });
-export const adjustable = (item) => ["hat", "hair", "back"].includes(item.type) || (item.type === "face" && (item.style === "shades" || Boolean(item.mesh_id)));
+export const adjustable = (item) => ["hat", "hair", "glasses", "back"].includes(item.type) || (item.type === "face" && Boolean(item.mesh_id));
 
 export const SKIN_COLORS = [
   "#fbe0c8", "#f0c9a4", "#e8b48c", "#c98a5e", "#a86c43", "#8d5a3b", "#5f3b26", "#3f2719",
   "#9aa7b8", "#8fd3a8", "#7fb5f0", "#b79bea", "#f2a0b9", "#f4d35e",
 ];
+
+// Body colors are kept as one color for everything, or six separated by commas in this order.
+export const BODY_PARTS = { head: "Head", torso: "Torso", armL: "Left Arm", armR: "Right Arm", legL: "Left Leg", legR: "Right Leg" };
+export function bodyColors(skin) {
+  const list = String(skin || "#e8b48c").split(","), each = list.length === 6;
+  return { each, ...Object.fromEntries(Object.keys(BODY_PARTS).map((k, i) => [k, each ? list[i] : list[0]])) };
+}
 
 export const GENRES = ["Social", "Obby", "Survival", "Tycoon", "Racing", "Battle", "Puzzle", "Simulator"];
 

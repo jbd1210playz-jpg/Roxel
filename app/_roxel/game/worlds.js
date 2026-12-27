@@ -56,7 +56,7 @@ function Obby(g) {
       const post = new THREE.Group(); post.position.set(x, y + 0.5, z); g.scene.add(post); bar.position.set(0, 0, 0); post.add(bar);
       g.updates.push((dt) => { post.rotation.y += dt * 1.35; const dx = player.p.x - x, dz = player.p.z - z, r = Math.hypot(dx, dz); if (r < 1.6 && Math.abs(player.p.y - y) < 0.62 && Math.abs(dx * Math.sin(post.rotation.y) + dz * Math.cos(post.rotation.y)) < 0.36) kill(player); });
     } else if (kind === "crumble") {
-      const pad = g.block(x, y - 0.25, z, 2.6, 0.5, 2.6, "#b98a5e"); let gone = 0;
+      const pad = g.block(x, y - 0.25, z, 2.6, 0.5, 2.6, "#b98a5e", { made: "WoodPlanks" }); let gone = 0;
       pad.onStand = () => { if (!gone) gone = 0.001; };
       g.updates.push((dt) => { if (!gone) return; gone += dt; pad.mesh.rotation.z = gone < 0.8 ? Math.sin(gone * 60) * 0.02 : 0; if (gone > 0.8) { pad.on = false; pad.mesh.visible = false; } if (gone > 3.4) { gone = 0; pad.on = true; pad.mesh.visible = true; } });
     } else g.block(x, y - 0.25, z, 3, 0.5, 3, colors.solid);
@@ -136,15 +136,15 @@ function Tycoon(g) {
   island(g, 26);
   let cash = 0, rate = 0;
   g.spawn = new THREE.Vector3(0, 0.1, 9); player.p.copy(g.spawn);
-  g.block(0, 0.06, 0, 26, 0.12, 14, "#b9b3a7");
+  g.block(0, 0.06, 0, 26, 0.12, 14, "#b9b3a7", { made: "Concrete", surface: "Smooth" });
   scatter(g, 12, 18, 24, (x, z) => g.tree(x, 0, z, random(0.9, 1.4)));
   const steps = [["First counter", 0, 2], ["Bigger sign", 40, 3], ["Second floor", 120, 7], ["Delivery bay", 320, 16], ["Sky garden", 800, 38], ["Golden tower", 2000, 0]];
   const drops = [];
   const build = [
     () => g.block(-8, 0.7, -2, 4, 1.2, 1.6, colors.warm),
     () => { g.block(-8, 2.9, -4.5, 5, 3.2, 1, colors.accent); g.mesh(new THREE.TorusGeometry(0.8, 0.14, 12, 32), "#ffffff", [-8, 3, -3.9], { emissive: "#ffffff", emissiveIntensity: 0.6 }); },
-    () => { g.block(0, 2, -4, 9, 3.8, 4, colors.solid); for (let i = 0; i < 4; i++) g.mesh(new THREE.BoxGeometry(1.3, 1.6, 0.1), "#5fb3d9", [-3.2 + i * 2.1, 2.2, -1.97], { metalness: 0.5, roughness: 0.1 }); },
-    () => { g.block(8.5, 1.4, -3, 5, 2.7, 5, colors.accent); g.block(8.5, 0.5, 1.6, 3, 0.8, 2, "#444b55"); },
+    () => { g.block(0, 2, -4, 9, 3.8, 4, "#b06a4f", { made: "Brick", surface: "Smooth" }); for (let i = 0; i < 4; i++) g.mesh(new THREE.BoxGeometry(1.3, 1.6, 0.1), "#5fb3d9", [-3.2 + i * 2.1, 2.2, -1.97], { metalness: 0.5, roughness: 0.1 }); },
+    () => { g.block(8.5, 1.4, -3, 5, 2.7, 5, colors.accent, { made: "WoodPlanks", surface: "Smooth" }); g.block(8.5, 0.5, 1.6, 3, 0.8, 2, "#444b55"); },
     () => { g.block(0, 4.1, -4, 9.6, 0.4, 4.6, "#5d8a4e"); g.tree(-2.6, 4.3, -4, 0.7); g.tree(2.6, 4.3, -4, 0.8); },
     () => { g.block(0, 8.4, -4, 3, 8.2, 3, "#e0b13c", { look: { metalness: 0.85, roughness: 0.25 } }); },
   ];
@@ -227,8 +227,32 @@ function Racing(g) {
   player.p.copy(start).addScaledVector(dir, -3); player.yaw = yaw; cam.yaw = yaw + Math.PI; cam.pitch = 0.24; cam.distance = 7; g.time = 0;
   const rivals = ["#d9a441", "#7a4fbf", "#3f8f6b"].map((c, i) => ({ kart: makeKart(c), d: 2 + i * 3.5, v: 15.4 + i * 1.1 + random(0.5), lane: [-2.6, 2.6, -0.4][i], body: g.body([{ type: "shirt", style: "tee", color: c, color2: "#222222" }, { type: "pants", style: "jeans", color: "#33383f", color2: "#222222" }, { type: "hat", style: "beanie", color: c, color2: "#ffffff" }], ["#8d5a3b", "#f0c9a4", "#c98a5e"][i]) }));
   const length = curve.getLength();
-  g.setHud({ goal: `Finish ${LAPS} laps first`, progress: `Lap 1/${LAPS}`, hint: "" });
-  return { pose: { sit: true, speed: 0 }, cameraFloor: 0,
+  g.setHud({ goal: `Finish ${LAPS} laps first`, progress: `Lap 1/${LAPS}`, hint: "", canAct: true });
+  // The ground, for walking around once you get out.
+  g.solids.push({ mesh: { position: new THREE.Vector3(0, -1, 0) }, w: 400, h: 1, d: 400, v: new THREE.Vector3(), on: true });
+  let out = false; const hop = { held: false };
+  g.spawn = new THREE.Vector3(start.x, 0.05, start.z);
+  const driveRival = (r, dt, place) => {
+        const f = ((r.d / length) * N) % N, i = Math.floor(f), a = line[i], b = line[(i + 1) % N], t = b.clone().sub(a).normalize(), q = a.clone().lerp(b, f - i);
+        const x = q.x + t.z * r.lane, z = q.z - t.x * r.lane, ry = Math.atan2(t.x, t.z);
+        r.kart.position.set(x, 0, z); r.kart.rotation.y = ry; r.kart.wheels.forEach((w) => { w.rotation.x += r.v * dt / 0.29; });
+        r.body.p.set(x, -0.42, z); r.body.yaw = ry; r.body.ground = true; g.show(r.body, dt, { sit: true });
+        const dx = player.p.x - x, dz = player.p.z - z, gap = Math.hypot(dx, dz); if (!out && gap < 1.7 && gap > 0.01) { player.p.x += dx / gap * (1.7 - gap); player.p.z += dz / gap * (1.7 - gap); speed *= 0.97; }
+        return r.d / length * N > progress ? place + 1 : place;
+  };
+  const race = (dt) => { let place = 1; for (const r of rivals) { if (count <= 0 && !g.over) r.d += r.v * dt * (0.9 + 0.1 * Math.sin(g.time * 0.7 + r.lane)); place = driveRival(r, dt, place); } return place; };
+  const world = { pose: { sit: true, speed: 0 }, cameraFloor: 0, floor: -20, onFoot: () => out,
+    fall() { player.p.copy(g.spawn); player.v.set(0, 0, 0); },
+    update(dt) {
+      if (out) { // on foot: the race goes on without you
+        race(dt); const near = Math.hypot(player.p.x - kart.position.x, player.p.z - kart.position.z) < 2.6;
+        g.setHudEvery(0.2, { time: clock(g.time), hint: near ? "Press E to drive" : "Your kart is waiting" });
+        if (g.input.use && near && !g.over) { out = false; speed = 0; player.p.copy(kart.position); player.v.set(0, 0, 0); cam.yaw = yaw + Math.PI; }
+      } else if (g.input.use && !hop.held && count <= 0 && Math.abs(speed) < 4 && !g.over) {
+        out = true; speed = 0; player.p.set(kart.position.x + Math.cos(yaw) * 1.6, 0.05, kart.position.z - Math.sin(yaw) * 1.6); player.v.set(0, 0, 0); player.ground = null; g.say("Out of the kart", 1);
+      }
+      hop.held = g.input.use;
+    },
     control(dt) {
       count -= dt;
       if (count > 0) { g.time = 0; g.setHudEvery(0.1, { message: String(Math.ceil(count - 0.2) || "Go!") }); }
@@ -247,22 +271,14 @@ function Racing(g) {
       kart.position.set(player.p.x, 0, player.p.z); kart.rotation.set(0, yaw, -steer * 0.03 * Math.min(1, speed / 10));
       kart.wheels.forEach((w, i) => { w.rotation.x += speed * dt / 0.29; w.rotation.y = i < 2 ? steer * 0.35 : 0; });
       cam.yaw += Math.atan2(Math.sin(yaw + Math.PI - cam.yaw), Math.cos(yaw + Math.PI - cam.yaw)) * Math.min(1, 5 * dt);
-      let place = 1;
-      for (const r of rivals) {
-        if (go) r.d += r.v * dt * (0.9 + 0.1 * Math.sin(g.time * 0.7 + r.lane));
-        const f = ((r.d / length) * N) % N, i = Math.floor(f), a = line[i], b = line[(i + 1) % N], t = b.clone().sub(a).normalize(), q = a.clone().lerp(b, f - i);
-        const x = q.x + t.z * r.lane, z = q.z - t.x * r.lane, ry = Math.atan2(t.x, t.z);
-        r.kart.position.set(x, 0, z); r.kart.rotation.y = ry; r.kart.wheels.forEach((w) => { w.rotation.x += r.v * dt / 0.29; });
-        r.body.p.set(x, -0.42, z); r.body.yaw = ry; r.body.ground = true; g.show(r.body, dt, { sit: true });
-        const dx = player.p.x - x, dz = player.p.z - z, gap = Math.hypot(dx, dz); if (gap < 1.7 && gap > 0.01) { player.p.x += dx / gap * (1.7 - gap); player.p.z += dz / gap * (1.7 - gap); speed *= 0.97; }
-        if (r.d / length * N > progress) place++;
-      }
+      const place = race(dt);
       if (go) {
         const lap = Math.min(LAPS, Math.max(1, Math.floor(progress / N) + 1));
-        g.setHudEvery(0.12, { time: clock(g.time), progress: `Lap ${lap}/${LAPS} · ${["1st", "2nd", "3rd", "4th"][place - 1]}`, hint: `${Math.round(Math.abs(speed) * 6)} km/h${off ? " · off the track" : ""}` });
+        g.setHudEvery(0.12, { time: clock(g.time), progress: `Lap ${lap}/${LAPS} · ${["1st", "2nd", "3rd", "4th"][place - 1]}`, hint: Math.abs(speed) < 4 && g.time > 2 ? "Press E to get out" : `${Math.round(Math.abs(speed) * 6)} km/h${off ? " · off the track" : ""}` });
         if (progress >= N * LAPS) g.end(Math.max(500, 9000 - g.time * 30) + (4 - place) * 1000, place === 1 ? "You won!" : `You came ${["1st", "2nd", "3rd", "4th"][place - 1]}`);
       }
     } };
+  return world;
 }
 
 function Battle(g) {

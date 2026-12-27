@@ -11,7 +11,7 @@ import { ErrorText, useAction } from "@/app/_roxel/ui";
 import { sendTrade } from "@/app/lib/roxel-actions";
 import { ITEM_TYPES, commas } from "@/app/lib/catalog";
 
-const TABS = { All: null, Hats: ["hat"], Accessories: ["hair", "face", "back"], Clothing: ["shirt", "pants"] };
+const TABS = { All: null, Hats: ["hat"], Accessories: ["hair", "face", "glasses", "back"], Clothing: ["shirt", "pants"] };
 const SORTS = {
   high: ["Value: High to Low", (a, b) => b.price - a.price], low: ["Value: Low to High", (a, b) => a.price - b.price],
   serial: ["Serial: Low to High", (a, b) => a.serial - b.serial], name: ["Name: A to Z", (a, b) => a.name.localeCompare(b.name)],
