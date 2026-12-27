@@ -17,6 +17,22 @@
       "wear": []
     },
     {
+      "id": "Default",
+      "name": "Default",
+      "description": "Just a regular Default.",
+      "price": 0,
+      "colors": "#8b95a3",
+      "body": {
+        "head": { "mesh": "Head.glb" },
+        "torso": { "mesh": "Torso.glb" },
+        "leftArm": { "mesh": "LeftArm.glb" },
+        "rightArm": { "mesh": "RightArm.glb" },
+        "leftLeg": { "mesh": "LeftLeg.glb" },
+        "rightLeg": { "mesh": "RightLeg.glb" }
+      },
+      "wear": []
+    },
+    {
       "id": "mossy-golem",
       "name": "Mossy Golem",
       "description": "Slept in a river for a hundred years.",
