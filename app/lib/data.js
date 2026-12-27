@@ -179,6 +179,8 @@ export const getAvatars = (userId = 0) => db()`
 export const getDefaultLook = async () => { const a = (await getAvatars(-1).catch(() => [])).find((x) => x.id === "default"); return { skin: a?.skin_color ?? "#e8b48c", items: a?.items ?? [] }; };
 export const getAvatarProblems = async () => (await db()`SELECT value FROM settings WHERE key = 'avatars'`)[0]?.value ?? null;
 
+export const getRobloxName = async (userId) => (await db()`SELECT roblox_name FROM users WHERE id = ${userId}`)[0]?.roblox_name ?? null;
+
 export const getFavoriteItems = (userId) => db()(`SELECT ${ITEM_FIELDS} FROM item_favorites f
   JOIN items i ON i.id = f.item_id JOIN users c ON c.id = i.creator_id
   WHERE f.user_id = $1 AND NOT i.removed ORDER BY f.created_at DESC LIMIT 100`, [userId]);
@@ -338,7 +340,7 @@ export async function getAdminData({ tab, keyword, page }) {
     (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM users WHERE is_verified) AS verified,
     (SELECT count(*)::int FROM users WHERE last_seen > now() - interval '5 minutes') AS online,
     (SELECT count(*)::int FROM users WHERE is_admin) AS staff,
-    (SELECT count(*)::int FROM items WHERE NOT removed) AS items, (SELECT count(*)::int FROM items WHERE on_sale) AS on_sale,
+    (SELECT count(*)::int FROM items WHERE NOT removed) AS items, (SELECT count(*)::int FROM items WHERE review = 'pending') AS waiting, (SELECT count(*)::int FROM items WHERE on_sale) AS on_sale,
     (SELECT count(*)::int FROM transactions WHERE kind = 'purchase') AS purchases,
     (SELECT count(*)::int FROM experiences) AS experiences, (SELECT count(*)::int FROM experiences WHERE is_public) AS public,
     (SELECT count(*)::int FROM groups) AS groups, (SELECT count(*)::int FROM groups WHERE is_verified) AS verified_groups,
@@ -350,7 +352,7 @@ export async function getAdminData({ tab, keyword, page }) {
     users: `${people} WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
     staff: `${people} WHERE (is_admin AND $1::text IS NULL) OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY is_owner DESC, is_admin DESC, id`,
     items: `SELECT ${ITEM_FIELDS}, (SELECT count(*)::int FROM inventory v WHERE v.item_id = i.id) AS owners FROM items i JOIN users c ON c.id = i.creator_id
-      WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY i.id DESC`,
+      WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY (i.review = 'pending') IS TRUE DESC, i.id DESC`,
     experiences: `SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
       WHERE $1::text IS NULL OR e.name ILIKE $1 ORDER BY e.id DESC`,
     groups: `SELECT ${GROUP_FIELDS} FROM groups g JOIN users o ON o.id = g.owner_id WHERE $1::text IS NULL OR g.name ILIKE $1 ORDER BY g.id DESC`,

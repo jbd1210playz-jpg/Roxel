@@ -5,9 +5,9 @@ import Price from "../_roxel/Rox";
 import { experienceHref, itemHref } from "../_roxel/cards";
 import { button, input, useAction } from "../_roxel/ui";
 import { commas, shortDate } from "../lib/catalog";
-import Avatar from "../_roxel/Avatar";
+import Avatar, { ItemArt } from "../_roxel/Avatar";
 import { GroupIcon } from "../_roxel/cards";
-import { adminGroupTool, adminMakeLimited, adminSetBanner, adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing } from "../lib/roxel-actions";
+import { adminGroupTool, adminMakeLimited, adminSetBanner, adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing, adminReviewItem } from "../lib/roxel-actions";
 
 const cell = "p-3 align-middle";
 
@@ -76,13 +76,13 @@ function ListingRow({ row, kind }) {
   return (
     <tr className="border-t border-[#2a2c35]">
       <td className={cell}>{row.id}</td>
-      <td className={cell}><Link href={kind === "item" ? itemHref(row) : experienceHref(row)} className="font-bold">{row.name}</Link></td>
+      <td className={cell}>{row.review ? <div className="flex items-center gap-3"><ItemArt item={row} className="w-24 h-24 bg-[#272930] rounded-lg p-1 shrink-0" /><div><b>{row.name}</b>{row.description && <div className="text-sm text-gray-400 max-w-xs break-words">{row.description}</div>}</div></div> : <Link href={kind === "item" ? itemHref(row) : experienceHref(row)} className="font-bold">{row.name}</Link>}</td>
       <td className={cell}><Link href={`/users/${row.creator_id}/profile`}>{row.creator_name}</Link></td>
       <td className={cell}>{kind === "item" ? <Price price={row.price} /> : row.genre}</td>
       <td className={cell}>{commas(kind === "item" ? row.sales : row.visits)}</td>
       {kind === "item" && (
         <td className={cell}>
-          {row.limited ? `${commas(row.minted)} of ${commas(row.limited)}` : (
+          {row.review ? "--" : row.limited ? `${commas(row.minted)} of ${commas(row.limited)}` : (
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const form = e.currentTarget; run(() => adminMakeLimited({ itemId: row.id, copies: form.copies.value })); }}>
               <input name="copies" type="number" min={Math.max(1, row.owners)} required placeholder="Copies" aria-label={`Copies of ${row.name}`} className={`${input} !w-24`} />
               <button disabled={pending} className={`${button.outline} !py-1`}>Make limited</button>
@@ -91,7 +91,7 @@ function ListingRow({ row, kind }) {
         </td>
       )}
       <td className={cell}>
-        <Toggle on={on} label={kind === "item" ? (row.removed ? "Removed" : "On Sale") : "Public"} disabled={pending} onClick={() => run(() => adminSetListing({ kind, id: row.id, on: !on }))} />
+        {row.review ? <div className="flex gap-2"><button type="button" disabled={pending} className={`${button.primary} !py-1`} onClick={() => run(() => adminReviewItem({ itemId: row.id, ok: true }))}>Approve</button>{row.review === "pending" ? <button type="button" disabled={pending} className={`${button.outline} !py-1`} onClick={() => run(() => adminReviewItem({ itemId: row.id, ok: false }))}>Reject</button> : <span className="text-gray-400 self-center">Rejected</span>}</div> : <Toggle on={on} label={kind === "item" ? (row.removed ? "Removed" : "On Sale") : "Public"} disabled={pending} onClick={() => run(() => adminSetListing({ kind, id: row.id, on: !on }))} />}
         {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
       </td>
     </tr>

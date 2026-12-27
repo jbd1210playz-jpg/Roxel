@@ -384,6 +384,13 @@ const schema = [
   // Items taken out of Roxel: hidden everywhere, but still in the database. Putting one back on sale in the admin panel brings it back.
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS removed boolean NOT NULL DEFAULT false`,
 
+  // The Roblox account someone proved is theirs, and items waiting for an admin to look at them. Those stay removed until approved.
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS roblox_id bigint UNIQUE`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS roblox_name text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS roblox_pending jsonb`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS review text CHECK (review IN ('pending','rejected'))`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS review_sale boolean NOT NULL DEFAULT false`,
+
   // Account tools for admins, and a record of who used them.
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_until timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason text NOT NULL DEFAULT ''`,

@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildFigure, pose } from "./figure";
-import { loadModels } from "./models";
+import { extent, loadModels } from "./models";
 
 export function setUpLight(scene, renderer, { shadows = false } = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -60,7 +60,15 @@ function draw({ skin, items, view, item }) {
   pose(figure, { t: 0.4 });
   // Tall hats and hair need more room above the head.
   const tall = Math.max(0, ...(item ? [item] : items).map((i) => (i.mesh_id || i.adjust ? 0 : TALL[i.style] ?? 0))), wings = item?.type === "back" && item.style === "wings";
-  const near = item || view === "head", h = half * (wings ? 1.05 : 1) + (near ? tall * 0.5 : tall * 0.35), cy = y + (near ? tall * 0.5 : tall * 0.35) + (wings ? 0.08 : 0);
+  const near = item || view === "head";
+  let h = half * (wings ? 1.05 : 1) + (near ? tall * 0.5 : tall * 0.35), cy = y + (near ? tall * 0.5 : tall * 0.35) + (wings ? 0.08 : 0);
+  // Uploaded items can be any size, so step back until all of it fits.
+  for (const i of view === "head" ? [] : item ? [item] : items) {
+    const size = i.mesh_id && !i.adjust && extent(i);
+    if (!size) continue;
+    const top = Math.max(cy + h, size.top * 1.01), low = Math.min(cy - h, size.low - 0.01);
+    h = Math.max((top - low) / 2, size.out * 1.04); cy = (top + low) / 2;
+  }
   Object.assign(camera, { left: -h, right: h, top: h, bottom: -h });
   camera.position.set(Math.sin(turn) * 4, cy + lift * 4, Math.cos(turn) * 4);
   camera.lookAt(0, cy, 0);

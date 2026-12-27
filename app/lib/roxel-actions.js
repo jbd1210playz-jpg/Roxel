@@ -6,8 +6,13 @@ import bcrypt from "bcryptjs";
 import { canSeeInventory, db, getFriendsForInvite, getMe, getProfile } from "./data";
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { cleanChat } from "./chat";
+import { randomInt } from "node:crypto";
+import { RbxError } from "./rbx/rbxm";
+import { findRobloxUser, getRobloxAbout } from "./rbx/roblox";
 import { cleanPlace } from "../_roxel/studio/tree";
 import { MADE_HERE, DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS } from "./catalog";
+
+const WORDS = "apple river stone cloud maple tiger piano lemon comet garden rocket silver ocean pepper violet anchor basket candle meadow pebble ribbon saddle turtle walnut".split(" "); // plain words, so Roblox's filter leaves them alone
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -274,14 +279,14 @@ export async function savePlace(input) { return place(input); }
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a color.");
 const itemSchema = z.object({
   id: id.optional(), name, description, onSale: z.boolean(),
-  type: z.enum(MADE_HERE), style: z.string(), color, color2: color,
+  type: z.string(), style: z.string(), color, color2: color,
   price: z.coerce.number().int("Price must be a whole number.").min(0, "Price can't be negative.").max(1000000, "Price can be up to 1,000,000."),
-}).refine((i) => ITEM_TYPES[i.type].styles.includes(i.style), "Pick a style.");
+}).refine((i) => i.id || (MADE_HERE.includes(i.type) && ITEM_TYPES[i.type].styles.includes(i.style)), "Pick a style.");
 const item = action(itemSchema, async (me, i, sql) => {
   if (i.id) {
     // Type and artwork stay fixed after publishing so buyers keep what they bought.
     const rows = await sql`UPDATE items SET name = ${i.name}, description = ${i.description}, price = ${i.price},
-      on_sale = ${i.onSale} WHERE id = ${i.id} AND creator_id = ${me.id} RETURNING id`;
+      on_sale = ${i.onSale}::boolean AND NOT removed, review_sale = ${i.onSale} WHERE id = ${i.id} AND creator_id = ${me.id} RETURNING id`;
     return rows.length ? { ok: true } : { error: "You can only edit your own items." };
   }
   await sql`WITH made AS (
@@ -721,10 +726,48 @@ export async function adminVerifyGroup(input) { return verifyGroup(input); }
 
 const listing = action(z.object({ kind: z.enum(["item", "experience"]), id, on: z.boolean() }),
   async (me, { kind, id: target, on }, sql) => {
-    if (kind === "item") await sql`UPDATE items SET on_sale = ${on}, removed = removed AND NOT ${on}::boolean WHERE id = ${target}`;
+    if (kind === "item") await sql`UPDATE items SET on_sale = ${on}, removed = removed AND NOT ${on}::boolean WHERE id = ${target} AND review IS NULL`;
     else await sql`UPDATE experiences SET is_public = ${on} WHERE id = ${target}`;
   }, { admin: true });
 export async function adminSetListing(input) { return listing(input); }
+
+// Someone's uploaded item: approve it, or turn it down. Either way they get a message.
+const review = action(z.object({ itemId: id, ok: z.boolean() }), async (me, { itemId, ok }, sql) => {
+  const [item] = ok
+    ? await sql`WITH done AS (UPDATE items SET review = NULL, removed = false, on_sale = review_sale WHERE id = ${itemId} AND review IS NOT NULL RETURNING id, name, creator_id),
+        kept AS (INSERT INTO inventory (user_id, item_id) SELECT creator_id, id FROM done ON CONFLICT DO NOTHING) SELECT * FROM done`
+    : await sql`UPDATE items SET review = 'rejected' WHERE id = ${itemId} AND review = 'pending' RETURNING id, name, creator_id`;
+  if (!item) return { error: "Someone already looked at this one." };
+  const body = ok ? `Your item "${item.name}" was approved. You can wear it now, and change its price or sale on the Create page.` : `Your item "${item.name}" wasn't approved, so it won't be shown on Roxel.`;
+  await sql`INSERT INTO messages (sender_id, recipient_id, body) SELECT id, ${item.creator_id}::int, ${body} FROM users WHERE username = 'roxel' AND id <> ${item.creator_id}`;
+}, { admin: true });
+export async function adminReviewItem(input) { return review(input); }
+
+// ---- connecting a Roblox account ----
+// People prove it's theirs by putting a code in their Roblox profile. Roxel never asks for a Roblox password.
+const robloxProblem = (error) => { if (error instanceof RbxError) return { error: error.message }; throw error; };
+const robloxStart = action(z.object({ username: z.string().trim().regex(/^\w{3,20}$/, "Enter your Roblox username.") }), async (me, { username }, sql) => {
+  try {
+    const user = await findRobloxUser(username), code = `roxel ${Array.from({ length: 4 }, () => WORDS[randomInt(WORDS.length)]).join(" ")}`;
+    await sql`UPDATE users SET roblox_pending = ${JSON.stringify({ ...user, code, at: Date.now() })}::jsonb WHERE id = ${me.id}`;
+    return { ok: true, name: user.name, code };
+  } catch (error) { return robloxProblem(error); }
+}, { quiet: true });
+export async function startRoblox(input) { return robloxStart(input); }
+
+const robloxFinish = action(z.undefined(), async (me, _, sql) => {
+  const [{ roblox_pending: want }] = await sql`SELECT roblox_pending FROM users WHERE id = ${me.id}`;
+  if (!want || Date.now() - want.at > 3600000) return { error: "That code is over an hour old. Start again." };
+  try {
+    if (!(await getRobloxAbout(want.id)).toLowerCase().includes(want.code)) return { error: `The code isn't in ${want.name}'s Roblox About yet. Save it there, wait a few seconds and try again.` };
+  } catch (error) { return robloxProblem(error); }
+  const rows = await sql`UPDATE users SET roblox_id = ${want.id}, roblox_name = ${want.name}, roblox_pending = NULL WHERE id = ${me.id} AND NOT EXISTS (SELECT 1 FROM users WHERE roblox_id = ${want.id} AND id <> ${me.id}) RETURNING id`;
+  return rows.length ? { ok: true } : { error: "That Roblox account is already connected to another Roxel account." };
+});
+export async function finishRoblox() { return robloxFinish(); }
+
+const robloxStop = action(z.undefined(), async (me, _, sql) => { await sql`UPDATE users SET roblox_id = NULL, roblox_name = NULL, roblox_pending = NULL WHERE id = ${me.id}`; });
+export async function disconnectRoblox() { return robloxStop(); }
 
 const limit = action(z.object({ itemId: id, copies: z.coerce.number().int("Enter a whole number.").min(1, "Enter how many copies.").max(1000000) }), async (me, { itemId, copies }, sql) => {
   const [{ result }] = await sql`SELECT make_limited(${itemId}::int, ${copies}::int) AS result`;

@@ -4,12 +4,16 @@ import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isRbx } from "../app/lib/rbx/rbxm.js";
+import { plan } from "../app/lib/rbx/model.js";
+import { convertRbx } from "../app/lib/rbx/roblox.js";
 import { BODY_PARTS, ITEM_TYPES } from "../app/lib/catalog.js";
 
 const HERE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "avatars"), FILES = path.join(HERE, "files");
 const PARTS = { head: "head", torso: "torso", leftArm: "armL", rightArm: "armR", leftLeg: "legL", rightLeg: "legR" }; // name in the file -> name on the figure
 const MESHED = ["hat", "hair", "face", "glasses", "back"], MAX = 3 * 1024 * 1024, COLOR = /^#[0-9a-f]{6}$/i;
 class Problem extends Error {}
+let accounts = null; // the admins' Roblox accounts. Not known when only checking the file.
 const need = (ok, message) => { if (!ok) throw new Problem(message); };
 const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
 
@@ -26,7 +30,13 @@ async function open(name, kind) {
   const head = data.subarray(0, 12).toString("latin1");
   let mime = null;
   if (kind === "mesh") {
-    need(!head.startsWith("<roblox"), `"${name}" is a Roblox Studio file (.rbxm). Renaming it doesn't turn it into a 3D model. In Roblox Studio, right-click the part, choose Export Selection and add the .obj it makes.`);
+    if (isRbx(data)) { // turned into a .glb. Renamed .rbxm files are fine too.
+      try {
+        if (!accounts) { plan(data, { body: true }); return { mime: "model/gltf-binary", data: "", hash: "" }; }
+        const { glb } = await convertRbx(data, { accounts, body: true });
+        return { mime: "model/gltf-binary", data: glb.toString("base64"), hash: createHash("sha256").update("rbx1").update(data).digest("hex") };
+      } catch (error) { throw new Problem(`"${name}": ${error.message}`); }
+    }
     if (head.startsWith("glTF")) {
       let info = {};
       try { info = JSON.parse(data.subarray(20, 20 + data.readUInt32LE(12)).toString("utf8")); } catch { throw new Problem(`"${name}" is damaged. Export it again.`); }
@@ -113,6 +123,7 @@ export async function readAvatars() {
 }
 
 export async function syncAvatars(sql, creator, { retire = true } = {}) {
+  accounts = (await sql`SELECT roblox_id FROM users WHERE is_admin AND roblox_id IS NOT NULL`).map((u) => u.roblox_id);
   const { avatars, problems, whole } = await readAvatars();
   const files = new Map();
   const keep = async (f) => {

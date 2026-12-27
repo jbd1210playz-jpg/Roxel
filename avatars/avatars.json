@@ -12,7 +12,7 @@
         "leftArm": { "mesh": "Default/LeftArm.glb" },
         "rightArm": { "mesh": "Default/RightArm.glb" },
         "leftLeg": { "mesh": "Default/LeftLeg.glb" },
-        "rightLeg": { "mesh": "Default/RightLeg.glb" }
+        "rightLeg": { "mesh": "RightLeg.rbxm" }
       },
       "wear": []
     }

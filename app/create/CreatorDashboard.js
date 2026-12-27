@@ -8,6 +8,7 @@ import Price from "../_roxel/Rox";
 import { experienceHref, itemHref } from "../_roxel/cards";
 import { ErrorText, Label, Modal, button, input, useAction } from "../_roxel/ui";
 import { DEVICES, GENRES, ITEM_TYPES, MADE_HERE, compact, commas, shortDate } from "../lib/catalog";
+import UploadModel from "./UploadModel";
 import { saveExperience, saveItem } from "../lib/roxel-actions";
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
@@ -72,7 +73,7 @@ function ItemForm({ item, onClose }) {
         <Label text="Name"><input name="name" className={input} defaultValue={item?.name} maxLength={50} /></Label>
         <Label text="Description"><textarea name="description" rows={3} className={input} defaultValue={item?.description} maxLength={1000} /></Label>
         <Label text="Price in Rox (0 is free)"><input name="price" type="number" min={0} max={1000000} className={input} defaultValue={item?.price ?? 0} /></Label>
-        <label className="block"><input type="checkbox" name="onSale" defaultChecked={item?.on_sale ?? true} className="mr-2" />On sale in the Marketplace</label>
+        <label className="block"><input type="checkbox" name="onSale" defaultChecked={(item?.review ? item.review_sale : item?.on_sale) ?? true} className="mr-2" />On sale in the Marketplace</label>
         <ErrorText>{error}</ErrorText>
         <button disabled={pending} className={`${button.primary} mt-4`}>{item ? "Save" : "Create"}</button>
       </form>
@@ -80,7 +81,7 @@ function ItemForm({ item, onClose }) {
   );
 }
 
-export default function CreatorDashboard({ experiences, items, communities }) {
+export default function CreatorDashboard({ roblox, isAdmin, experiences, items, communities }) {
   const [tab, setTab] = useState("experiences");
   const [editing, setEditing] = useState(null); // null, or { kind, value? }
   const [show, setShow] = useState("all");
@@ -92,6 +93,7 @@ export default function CreatorDashboard({ experiences, items, communities }) {
     <div className="px-6 pt-5 max-w-6xl mx-auto">
       <div className="flex items-center mb-4">
         <h1 className="font-black text-3xl flex-1">Creations</h1>
+        {tab === "items" && <button type="button" className={`${button.outline} mr-2`} onClick={() => setEditing({ kind: "model" })}>Upload Model</button>}
         <button type="button" className={button.primary} onClick={() => setEditing({ kind: tab })}>
           {tab === "experiences" ? "Create Experience" : "Create Avatar Item"}
         </button>
@@ -114,9 +116,9 @@ export default function CreatorDashboard({ experiences, items, communities }) {
               ? <ExperienceArt experience={row} wide className="w-full aspect-video" />
               : <ItemArt item={row} className="w-full aspect-video p-2 bg-neutral-800" />}
             <div className="p-3">
-              <Link href={tab === "experiences" ? experienceHref(row) : itemHref(row)} className="font-bold block truncate">{row.name}</Link>
+              {row.removed ? <b className="block truncate">{row.name}</b> : <Link href={tab === "experiences" ? experienceHref(row) : itemHref(row)} className="font-bold block truncate">{row.name}</Link>}
               <div className="text-sm text-gray-400">
-                <span className={isLive(row) ? "text-emerald-400" : ""}>{isLive(row) ? names.live : names.off}</span>
+                <span className={isLive(row) ? "text-emerald-400" : ""}>{row.review ? { pending: "Waiting for review", rejected: "Not approved" }[row.review] : row.removed ? "Removed" : isLive(row) ? names.live : names.off}</span>
                 {" · "}{shortDate(row.updated_at ?? row.created_at)}
               </div>
               <div className="text-sm text-gray-300 mt-1">
@@ -130,6 +132,7 @@ export default function CreatorDashboard({ experiences, items, communities }) {
         ))}
       </div>
       {editing?.kind === "experiences" && <ExperienceForm communities={communities} experience={editing.value} onClose={() => setEditing(null)} />}
+      {editing?.kind === "model" && <UploadModel roblox={roblox} isAdmin={isAdmin} onClose={() => setEditing(null)} />}
       {editing?.kind === "items" && <ItemForm item={editing.value} onClose={() => setEditing(null)} />}
     </div>
   );

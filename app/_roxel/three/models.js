@@ -14,6 +14,8 @@ const FIT = {
 };
 // Body parts are made as tall as the part they replace and line up with its joint: [tallest width, height, bottom].
 const PART_FIT = { head: [0.27, 0.232, -0.093], torso: [0.52, 0.54, 0], arm: [0.2, 0.52, -0.49], leg: [0.24, 0.76, -0.76] };
+// Items from Roblox files already know their place: how big a stud is here, and how high the middle of the head or torso is.
+const ROBLOX = { head: [0.188, 0.02], chest: [0.25, 0.27] };
 const partFit = (type) => PART_FIT[type.replace(/[LR]$/, "")];
 const fits = (type) => Boolean(FIT[type] || partFit(type));
 
@@ -21,10 +23,11 @@ async function load(item) {
   const file = await fetch(`/api/assets/${item.mesh_id}`);
   if (!file.ok) throw new Error(`mesh ${file.status}`);
   const data = await file.arrayBuffer(), glb = new DataView(data).getUint32(0, true) === 0x46546c67;
-  let root;
+  let root, on;
   if (glb) {
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
-    root = (await new GLTFLoader().parseAsync(data, "")).scene;
+    const model = await new GLTFLoader().parseAsync(data, "");
+    root = model.scene; on = model.asset.extras?.roxel;
   } else {
     const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
     root = new OBJLoader().parse(new TextDecoder().decode(data));
@@ -51,6 +54,7 @@ async function load(item) {
     const inner = new THREE.Group(); inner.add(root); root.position.sub(mid); inner.scale.set(across, up, across); inner.position.y = bottom + high / 2; holder.add(inner);
     return holder;
   }
+  if (ROBLOX[on]) { const [scale, y] = ROBLOX[on]; root.scale.setScalar(scale); root.position.y = y; return holder; }
   const [wide, high, place] = FIT[item.type];
   root.scale.multiplyScalar(Math.min(wide / Math.max(size.x, size.z), high / size.y));
   box.setFromObject(holder);
@@ -66,5 +70,13 @@ export async function loadModels(items) {
     if (!loading.has(key)) loading.set(key, load(i).then((m) => ready.set(key, m)).catch((error) => { console.warn("Could not load item model:", error.message); }).finally(() => loading.delete(key)));
     return loading.get(key);
   }));
+}
+// How far an uploaded accessory reaches on a standing figure: its top, its bottom, and sideways.
+const STANDS = { head: [1.387, 1.5], chest: [0.836, 1] };
+export function extent(item) {
+  const m = FIT[item.type] && ready.get(keyOf(item));
+  if (!m) return null;
+  const [y, scale] = STANDS[item.type === "back" ? "chest" : "head"], b = new THREE.Box3().setFromObject(m);
+  return { top: y + b.max.y * scale, low: y + b.min.y * scale, out: Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z) * scale };
 }
 export const model = (item) => ready.get(keyOf(item))?.clone() ?? null;

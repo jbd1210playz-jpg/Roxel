@@ -26,13 +26,13 @@ export default function Avatar3D({ skin, items, className = "", label = "Avatar"
       floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
       const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const turn = { now: -0.3, to: -0.3 };
-      let figure = null, waveUntil = 0, frame = 0;
+      let figure = null, waveUntil = 0, frame = 0, zoom = 1, raise = 0;
       const size = () => {
         const w = el.clientWidth, h = el.clientHeight;
         if (!w || !h) return;
         renderer.setSize(w, h, false); camera.aspect = w / h;
-        const d = 5.1 * Math.max(1, 0.62 / camera.aspect);
-        camera.position.set(0, 1.12, d); camera.lookAt(0, 0.93, 0);
+        const d = 5.1 * zoom * Math.max(1, 0.62 / camera.aspect);
+        camera.position.set(0, 1.12 + raise, d); camera.lookAt(0, 0.93 + raise, 0);
         if (aside && w > 720) camera.setViewOffset(w, h, -w * 0.24, 0, w, h); else if (aside) camera.setViewOffset(w, h, 0, h * 0.17, w, h); else camera.clearViewOffset(); camera.updateProjectionMatrix();
       };
       const watch = new ResizeObserver(size); watch.observe(el); size();
@@ -43,6 +43,9 @@ export default function Avatar3D({ skin, items, className = "", label = "Avatar"
         if (i.some((x) => x.mesh_id)) { await loadModels(i); if (gone || latest !== json) return; }
         if (figure) scene.remove(figure.group);
         figure = buildFigure({ skin: s, items: i }); scene.add(figure.group);
+        // Step back for tall or wide uploads.
+        const b = new THREE.Box3().setFromObject(figure.group), over = Math.max(0, b.max.y - 1.9), out = Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z);
+        zoom = Math.min(3, Math.max(1 + over / 2.1, out / 0.68)); raise = over / 2; size();
         if (wave && !calm) waveUntil = performance.now() + 1700;
       } };
       stage.current = api;

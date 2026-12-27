@@ -64,7 +64,7 @@ Or your own `mesh`, with an optional `texture`, for a `hat`, `hair`, `face`, `gl
 
 ## 3D files
 
-- Roblox `.rbxm` files don't work here, because they usually only hold a link to a mesh. Export the mesh itself: in Roblox Studio, right-click it and choose Export Selection for an `.obj` with its texture.
+- Roblox `.rbxm` and `.rbxmx` files work too. Plain parts always load. Meshes load when the site has `ROBLOX_API_KEY` and an admin has connected the Roblox account that made them (Create page, Avatar Items, Upload Model).
 - `.glb` is best because it can hold its own colors and textures. `.obj` works too, usually with a `texture`.
 - Up to 3 MB each. Textures are PNG, JPG or WebP. Turn off Draco and Meshopt compression when you export.
 - Save each body part as its own file, standing upright and facing front (in Blender, facing -Y).

@@ -15,7 +15,7 @@ export const metadata = { title: "Admin" };
 const TABS = {
   users: ["Users", faUser, "users", [["online", "Online now"], ["verified", "Verified"]]],
   staff: ["Staff & Roles", faUserShield, "staff", [["users", "Users"]]],
-  items: ["Asset Moderation", faBars, "items", [["on_sale", "On sale"], ["purchases", "Purchases"]]],
+  items: ["Asset Moderation", faBars, "items", [["on_sale", "On sale"], ["purchases", "Purchases"], ["waiting", "To review"]]],
   experiences: ["Experiences", faGamepad, "experiences", [["public", "Public"]]],
   groups: ["Communities", faUsers, "groups", [["verified_groups", "Verified"]]],
   reports: ["Reports", faFlag, "reports", [["all_reports", "All time"]]],
@@ -53,7 +53,7 @@ export default async function AdminPage({ searchParams }) {
           <Link href="/home" className={`${nav} text-gray-300`}><FontAwesomeIcon icon={faHouse} className="w-5" />Back to website</Link>
           <div className="hidden md:block border-t border-[#2a2c35] my-2" />
           {Object.entries(TABS).map(([key, [label, glyph]]) => (
-            <Link key={key} href={`/admin?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={`${nav} ${tab === key ? "bg-[#2a2d38] text-white" : "text-gray-300 hover:bg-[#202227]"}`}><FontAwesomeIcon icon={glyph} className="w-5" />{label}{key === "reports" && stats.reports > 0 && <span className="ml-auto bg-red-500 rounded-full px-2 text-xs font-bold text-white">{stats.reports}</span>}</Link>
+            <Link key={key} href={`/admin?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={`${nav} ${tab === key ? "bg-[#2a2d38] text-white" : "text-gray-300 hover:bg-[#202227]"}`}><FontAwesomeIcon icon={glyph} className="w-5" />{label}{key === "reports" && stats.reports > 0 && <span className="ml-auto bg-red-500 rounded-full px-2 text-xs font-bold text-white">{stats.reports}</span>}{key === "items" && stats.waiting > 0 && <span className="ml-auto bg-red-500 rounded-full px-2 text-xs font-bold text-white">{stats.waiting}</span>}</Link>
           ))}
         </nav>
         <main className="flex-1 min-w-0 overflow-y-auto p-5 md:p-10" style={{ ...backgroundStyle("grid"), backgroundColor: "#121215" }}>
