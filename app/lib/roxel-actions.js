@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db, getMe } from "./data";
-import { DEVICES, GENRES, ITEM_TYPES, SKIN_COLORS } from "./catalog";
+import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -237,7 +237,92 @@ const item = action(itemSchema, async (me, i, sql) => {
 });
 export async function saveItem(input) { return item(input); }
 
+// ---- messages, groups, reports, codes ----
+const message = action(z.object({ userId: id, body: z.string().trim().min(1, "Write a message first.").max(1000, "Messages can be up to 1,000 characters.") }),
+  async (me, { userId, body }, sql) => {
+    // Friends only, at most 20 a minute.
+    const rows = await sql`INSERT INTO messages (sender_id, recipient_id, body)
+      SELECT ${me.id}::int, ${userId}::int, ${body}
+      WHERE EXISTS (SELECT 1 FROM friendships WHERE accepted
+          AND ((requester_id = ${me.id} AND addressee_id = ${userId}) OR (requester_id = ${userId} AND addressee_id = ${me.id})))
+        AND (SELECT count(*) FROM messages WHERE sender_id = ${me.id} AND created_at > now() - interval '1 minute') < 20
+      RETURNING id`;
+    return rows.length ? { ok: true } : { error: "You can only message friends. If you are friends, wait a minute and try again." };
+  });
+export async function sendMessage(input) { return message(input); }
+
+const read = action(id, (me, messageId, sql) => sql`UPDATE messages SET is_read = true WHERE id = ${messageId} AND recipient_id = ${me.id}`.then(() => ({ ok: true })));
+export async function markRead(messageId) { return read(messageId); }
+
+const group = action(z.object({ name, description }), async (me, g, sql) => {
+  try {
+    const rows = await sql`WITH made AS (
+        INSERT INTO groups (name, description, owner_id) SELECT ${g.name}, ${g.description}, ${me.id}::int
+        WHERE (SELECT count(*) FROM groups WHERE owner_id = ${me.id}) < 10 RETURNING id, owner_id
+      ) INSERT INTO group_members (group_id, user_id) SELECT id, owner_id FROM made RETURNING group_id`;
+    return rows.length ? { ok: true, id: rows[0].group_id } : { error: "You can own up to 10 groups." };
+  } catch (error) {
+    if (error.code === "23505") return { error: "That group name is taken." };
+    throw error;
+  }
+});
+export async function createGroup(input) { return group(input); }
+
+const membership = action(z.object({ groupId: id, on: z.boolean() }), async (me, { groupId, on }, sql) => {
+  if (on) {
+    await sql`INSERT INTO group_members (group_id, user_id) VALUES (${groupId}, ${me.id}) ON CONFLICT DO NOTHING`;
+    return { ok: true };
+  }
+  const rows = await sql`DELETE FROM group_members m USING groups g WHERE g.id = m.group_id AND m.group_id = ${groupId}
+    AND m.user_id = ${me.id} AND g.owner_id <> ${me.id} RETURNING 1`;
+  return rows.length ? { ok: true } : { error: "The owner can't leave their own group." };
+});
+export async function setGroupMembership(input) { return membership(input); }
+
+const report = action(z.object({
+  userId: id.nullable(), subject: z.string().refine((s) => REPORT_SUBJECTS.includes(s), "Please select a category."),
+  comment: z.string().trim().min(5, "Tell us what happened.").max(1000, "Comments can be up to 1,000 characters."),
+}), async (me, r, sql) => {
+  const rows = await sql`INSERT INTO reports (reporter_id, user_id, subject, comment)
+    SELECT ${me.id}::int, ${r.userId}::int, ${r.subject}, ${r.comment}
+    WHERE (SELECT count(*) FROM reports WHERE reporter_id = ${me.id} AND created_at > now() - interval '1 day') < 20 RETURNING id`;
+  return rows.length ? { ok: true } : { error: "You've sent a lot of reports today. Try again tomorrow." };
+});
+export async function sendReport(input) { return report(input); }
+
+const codeText = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{4,30}$/, "Codes are 4 to 30 letters, numbers or dashes.");
+const redeem = action(codeText, async (me, code, sql) => {
+  try {
+    const rows = await sql`WITH used AS (
+        UPDATE redeem_codes SET uses_left = uses_left - 1 WHERE code = ${code} AND uses_left > 0 RETURNING code, amount
+      ), claimed AS (
+        INSERT INTO redemptions (code, user_id) SELECT code, ${me.id}::int FROM used RETURNING code
+      ), paid AS (
+        UPDATE users SET robux = robux + used.amount FROM used, claimed WHERE users.id = ${me.id}
+      ), log AS (
+        INSERT INTO transactions (user_id, kind, amount, note) SELECT ${me.id}::int, 'adjustment', amount, 'Redeemed code' FROM used, claimed
+      ) SELECT amount FROM used`;
+    return rows.length ? { ok: true, amount: rows[0].amount } : { error: "That code isn't valid or has run out." };
+  } catch (error) {
+    if (error.code === "23505") return { error: "You already used this code." };
+    throw error;
+  }
+});
+export async function redeemCode(code) { return redeem(code); }
+
 // ---- admin ----
+const newCode = action(z.object({ code: codeText, amount: z.coerce.number().int().min(1, "Enter an amount.").max(1000000), uses: z.coerce.number().int().min(1, "Enter how many uses.").max(1000000) }),
+  async (me, c, sql) => {
+    const rows = await sql`INSERT INTO redeem_codes (code, amount, uses_left) VALUES (${c.code}, ${c.amount}, ${c.uses}) ON CONFLICT DO NOTHING RETURNING code`;
+    return rows.length ? { ok: true } : { error: "That code already exists." };
+  }, { admin: true });
+export async function adminCreateCode(input) { return newCode(input); }
+
+const resolve = action(z.object({ id, on: z.boolean() }), async (me, r, sql) => {
+  await sql`UPDATE reports SET resolved = ${r.on} WHERE id = ${r.id}`;
+}, { admin: true });
+export async function adminResolveReport(input) { return resolve(input); }
+
 const adjust = action(z.object({ userId: id, amount: z.coerce.number().int("Enter a whole number.").min(-1000000).max(1000000) }),
   async (me, { userId, amount }, sql) => {
     if (!amount) return { error: "Enter an amount, such as 500 or -200." };

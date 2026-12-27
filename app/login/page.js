@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import NoticeButton from "@/app/_roxel/NoticeButton";
 import { authenticate } from "../lib/actions";
 
 export default function LoginPage() {
@@ -28,17 +29,17 @@ export default function LoginPage() {
                     </button>
                 </form>
                 <div className="text-center mt-2">
-                    <a href="#">Forgot password or username?</a>
+                    <NoticeButton title="Forgot password" className="hover:underline" notice="Roxel can't send reset emails yet. Ask the site owner for help.">Forgot password or username?</NoticeButton>
                 </div>
                 <hr className="my-4 brightness-50" />
 
                 <div className="text-center">
-                    <button className="w-full border border-gray-400 text-white p-1 rounded-md">
+                    <NoticeButton title="Email Me a One-Time Code" notice="This way of logging in isn't available yet. Use your username and password." className="w-full border border-gray-400 text-white p-1 rounded-md">
                         Email Me a One-Time Code
-                    </button>
-                    <button className="w-full border border-gray-400 text-white p-1 rounded-md mt-2">
+                    </NoticeButton>
+                    <NoticeButton title="Use Another Device" notice="This way of logging in isn't available yet. Use your username and password." className="w-full border border-gray-400 text-white p-1 rounded-md mt-2">
                         Use Another Device
-                    </button>
+                    </NoticeButton>
                 </div>
                 <div className="text-center mt-12">
                     <a href="/signup">Don&apos;t have an account? Sign Up</a>

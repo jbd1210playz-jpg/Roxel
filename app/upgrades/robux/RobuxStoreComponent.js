@@ -1,3 +1,5 @@
+import NoticeButton from "@/app/_roxel/NoticeButton";
+
 export default function RobuxStoreComponent({ robux, cost }) {
   function numberWithCommas(x) {
     return x.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
@@ -18,14 +20,15 @@ export default function RobuxStoreComponent({ robux, cost }) {
         </div>
       </div>
       <div>
-        <button
+        <NoticeButton
+          title="Buying Rox"
+          notice="Roxel doesn't take real payments, so nothing was charged. You can get Rox by redeeming a code or selling items you make."
           className="bg-emerald-500 rounded-lg px-8 py-2 font-bold"
-          type="button"
         >
           <span className="icon-spritesheet-5 icon-robux" />
           {' '}
           {numberWithCommas(robux + (robux / 10))}
-        </button>
+        </NoticeButton>
       </div>
     </div>
   );

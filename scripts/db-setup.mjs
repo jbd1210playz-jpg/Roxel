@@ -132,6 +132,51 @@ const schema = [
     PRIMARY KEY (follower_id, followed_id),
     CHECK (follower_id <> followed_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id serial PRIMARY KEY,
+    sender_id integer NOT NULL REFERENCES users(id),
+    recipient_id integer NOT NULL REFERENCES users(id),
+    body text NOT NULL,
+    is_read boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS messages_recipient_idx ON messages (recipient_id, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS messages_sender_idx ON messages (sender_id, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS groups (
+    id serial PRIMARY KEY,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    owner_id integer NOT NULL REFERENCES users(id),
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS groups_name_idx ON groups (lower(name))`,
+  `CREATE TABLE IF NOT EXISTS group_members (
+    group_id integer NOT NULL REFERENCES groups(id),
+    user_id integer NOT NULL REFERENCES users(id),
+    joined_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (group_id, user_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS reports (
+    id serial PRIMARY KEY,
+    reporter_id integer NOT NULL REFERENCES users(id),
+    user_id integer REFERENCES users(id),
+    subject text NOT NULL,
+    comment text NOT NULL,
+    resolved boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS redeem_codes (
+    code text PRIMARY KEY,
+    amount integer NOT NULL CHECK (amount > 0),
+    uses_left integer NOT NULL CHECK (uses_left >= 0),
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS redemptions (
+    code text NOT NULL REFERENCES redeem_codes(code),
+    user_id integer NOT NULL REFERENCES users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (code, user_id)
+  )`,
 ];
 
 for (const statement of schema) await sql(statement);

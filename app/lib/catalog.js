@@ -25,6 +25,8 @@ export const CHART_SECTIONS = {
   "most-favorited": "Most Favorited",
 };
 
+export const REPORT_SUBJECTS = ["Swearing or bullying", "Scam or account trading", "Asking for personal information", "Inappropriate content", "Something else"];
+
 export const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 
 export const compact = (n) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);

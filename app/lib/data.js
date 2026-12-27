@@ -175,6 +175,29 @@ export const getTransactions = (userId) => db()`
   WHERE t.user_id = ${userId} AND t.created_at > now() - interval '1 year'
   ORDER BY t.id DESC LIMIT 500`;
 
+export const getMessages = (userId, box) => db()(`SELECT m.*, u.display_name, u.username, u.id AS person_id
+  FROM messages m JOIN users u ON u.id = ${box === "sent" ? "m.recipient_id" : "m.sender_id"}
+  WHERE ${box === "sent" ? "m.sender_id" : "m.recipient_id"} = $1 ORDER BY m.id DESC LIMIT 100`, [userId]);
+
+const GROUP_FIELDS = `g.*, o.display_name AS owner_name,
+  (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id) AS members`;
+
+export const getGroups = ({ userId = null, keyword = "" }) => db()(`SELECT ${GROUP_FIELDS}
+  FROM groups g JOIN users o ON o.id = g.owner_id
+  WHERE ($1::int IS NULL OR g.id IN (SELECT group_id FROM group_members WHERE user_id = $1))
+    AND ($2::text IS NULL OR g.name ILIKE $2)
+  ORDER BY members DESC, g.id LIMIT 60`, [userId, like(keyword)]);
+
+export async function getGroup(id, viewerId = null) {
+  const [group] = await db()(`SELECT ${GROUP_FIELDS},
+      EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = $2) AS joined
+    FROM groups g JOIN users o ON o.id = g.owner_id WHERE g.id = $1`, [id, viewerId]);
+  if (!group) return null;
+  group.people = await db()(`SELECT ${USER_FIELDS} FROM group_members m JOIN users u ON u.id = m.user_id
+    WHERE m.group_id = $1 ORDER BY m.joined_at LIMIT 60`, [id]);
+  return group;
+}
+
 export async function getAdminData({ tab, keyword, page }) {
   const [stats] = await db()`SELECT
     (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM items) AS items,
@@ -187,6 +210,10 @@ export async function getAdminData({ tab, keyword, page }) {
       WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY i.id DESC`,
     experiences: `SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
       WHERE $1::text IS NULL OR e.name ILIKE $1 ORDER BY e.id DESC`,
+    reports: `SELECT r.*, a.display_name AS reporter_name, b.display_name AS user_name
+      FROM reports r JOIN users a ON a.id = r.reporter_id LEFT JOIN users b ON b.id = r.user_id
+      WHERE $1::text IS NULL OR r.comment ILIKE $1 OR b.username ILIKE $1 ORDER BY r.resolved, r.id DESC`,
+    codes: `SELECT * FROM redeem_codes WHERE $1::text IS NULL OR code ILIKE $1 ORDER BY created_at DESC`,
   }[tab];
   const rows = await db()(`${query} LIMIT 26 OFFSET $2`, [like(keyword), (page - 1) * 25]);
   return { stats, rows: rows.slice(0, 25), hasMore: rows.length > 25 };

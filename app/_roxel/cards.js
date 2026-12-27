@@ -56,6 +56,27 @@ export function UserCard({ user, children }) {
   );
 }
 
+export function GroupIcon({ group, className = "" }) {
+  const hue = (group.id * 67) % 360;
+  return (
+    <svg viewBox="0 0 100 100" className={className} role="img" aria-label={group.name}>
+      <rect width="100" height="100" fill={`hsl(${hue} 45% 32%)`} />
+      <circle cx="50" cy="50" r="34" fill={`hsl(${(hue + 40) % 360} 60% 60%)`} />
+      <text x="50" y="64" textAnchor="middle" fontSize="40" fontWeight="800" fill="#fff">{[...group.name][0].toUpperCase()}</text>
+    </svg>
+  );
+}
+
+export function GroupCard({ group }) {
+  return (
+    <Link href={`/groups/${group.id}`} className="w-[150px] hover:no-underline">
+      <GroupIcon group={group} className="w-[150px] h-[150px] rounded-lg" />
+      <div className="font-bold mt-1 truncate">{group.name}</div>
+      <div className="text-xs text-gray-400">{group.members} {group.members === 1 ? "member" : "members"}</div>
+    </Link>
+  );
+}
+
 export function Empty({ children }) {
   return <div className="section rounded-lg p-8 text-center text-gray-300">{children}</div>;
 }

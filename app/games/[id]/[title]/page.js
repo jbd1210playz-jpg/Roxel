@@ -1,3 +1,4 @@
+import NoticeButton from "@/app/_roxel/NoticeButton";
 import Link from "next/link";
 import GameTabs from "./Tabs";
 import React from "react";
@@ -35,12 +36,13 @@ export default async function GamePage({ params }) {
           </span>
 
           <div className="flex flex-col mt-auto">
-            <button
+            <NoticeButton
+              title="Play"
+              notice="There is nothing to play here yet. Roxel experiences are listings only for now."
               className="bg-emerald-500 w-full rounded-xl p-3 text-4xl"
-              type="button"
             >
               ▶
-            </button>
+            </NoticeButton>
             <div className="mt-3">
               <FavoriteButton key={String(experience.favorited)} kind="experience" id={experience.id} favorited={experience.favorited} count={experience.favorites} />
             </div>

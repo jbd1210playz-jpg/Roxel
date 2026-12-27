@@ -11,7 +11,7 @@ import FriendButtons from '@/app/_roxel/FriendButtons';
 import { ExperienceCard, ItemCard, UserCard } from '@/app/_roxel/cards';
 import { commas, compact } from '@/app/lib/catalog';
 import {
-  getCreations, getFavoriteExperiences, getMe, getPeople, getProfile, getRelation, toId,
+  getCreations, getFavoriteExperiences, getGroups, getMe, getPeople, getProfile, getRelation, toId,
 } from '@/app/lib/data';
 
 export async function generateMetadata({ params }) {
@@ -27,11 +27,12 @@ export default async function UserProfile({ params, searchParams }) {
   const showCreations = (await searchParams).tab === 'creations';
   const me = await getMe();
   const isMe = me?.id === id;
-  const [relation, friends, favorites, creations] = await Promise.all([
+  const [relation, friends, favorites, creations, groups] = await Promise.all([
     me && !isMe ? getRelation(me.id, id) : { friendship: 'none', follows: false },
     getPeople(id, 'friends', 9),
     getFavoriteExperiences(id, 6),
     showCreations ? getCreations(id) : null,
+    getGroups({ userId: id }),
   ]);
 
   const isPremium = true;
@@ -77,7 +78,7 @@ export default async function UserProfile({ params, searchParams }) {
           <div className="ml-auto self-end">
             {isMe
               ? <Link href="/my/account" className="border border-gray-400 rounded-lg px-4 py-2 font-medium hover:no-underline">Edit Profile</Link>
-              : <FriendButtons userId={id} {...relation} />}
+              : <FriendButtons userId={id} {...relation} canMessage={relation.friendship === 'friends'} />}
           </div>
         </div>
       </div>
@@ -131,7 +132,7 @@ export default async function UserProfile({ params, searchParams }) {
       <div className="mt-2">
         <Container title="Groups" noSeeAll>
           { /* ^^ code custom right content (to replace see all). refer to roblox to understand */}
-          <ProfileGroupCarousel />
+          {groups.length > 0 ? <ProfileGroupCarousel groups={groups} ownerId={id} /> : <div className="text-gray-400">Not in any groups yet.</div>}
         </Container>
       </div>
 

@@ -7,7 +7,7 @@ import { button, input } from "../_roxel/styles";
 
 export const metadata = { title: "Admin" };
 
-const TABS = { users: "Users", items: "Avatar Items", experiences: "Experiences" };
+const TABS = { users: "Users", items: "Avatar Items", experiences: "Experiences", reports: "Reports", codes: "Codes" };
 
 export default async function AdminPage({ searchParams }) {
   const me = await getMe();
@@ -28,7 +28,7 @@ export default async function AdminPage({ searchParams }) {
           <div key={name} className="section rounded-lg p-4"><div className="text-gray-400 text-sm font-medium">{name}</div><div className="text-2xl font-bold">{commas(value)}</div></div>
         ))}
       </div>
-      <div className="section grid grid-cols-3 font-medium text-center">
+      <div className="section grid grid-cols-5 font-medium text-center">
         {Object.entries(TABS).map(([key, name]) => (
           <Link key={key} href={`/admin?tab=${key}`} className={`p-2 hover:no-underline ${tab === key ? "about-boxshadow" : "hover-about-boxshadow"}`}>{name}</Link>
         ))}
