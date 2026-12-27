@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { commas, compact, shortDate } from "@/app/lib/catalog";
 
-export default function GameTabs() {
+export default function GameTabs({ experience }) {
   const [activeTab, setActiveTab] = useState('about');
 
   return (
@@ -30,10 +31,8 @@ export default function GameTabs() {
       { activeTab === 'about' && (
       <div>
         <div className="font-bold text-2xl mt-2">Description</div>
-        <p className="text-gray-400">
-          MIC UP is a game where you can talk to your friends and play games with them. 
-          You can also listen to music and play with the bots in the game. 
-          This game is a fun and interactive game where you can meet new people and make new friends.
+        <p className="text-gray-400 whitespace-pre-wrap break-words">
+          {experience.description || "No description."}
         </p>
         <div className="bg-black rounded-lg w-fit py-4 px-5 font-bold mt-3">
           Content Maturity <span className="ml-3 text-gray-300 font-medium">N/A</span>
@@ -42,15 +41,15 @@ export default function GameTabs() {
         <div className="mt-5 border-y border-gray-500 py-3 flex">
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Active</span>
-            <span className="text-white text-base">0</span>
+            <span className="text-white text-base">{commas(experience.playing)}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Favorites</span>
-            <span className="text-white text-base">0</span>
+            <span className="text-white text-base">{commas(experience.favorites)}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Visits</span>
-            <span className="text-white text-base">0</span>
+            <span className="text-white text-base">{compact(experience.visits)}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Voice Chat</span>
@@ -62,23 +61,25 @@ export default function GameTabs() {
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Created</span>
-            <span className="text-white text-base">Jan 26, 2021</span>
+            <span className="text-white text-base">{shortDate(experience.created_at)}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Updated</span>
-            <span className="text-white text-base">Jan 26, 2021</span>
+            <span className="text-white text-base">{shortDate(experience.updated_at)}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Server Size</span>
-            <span className="text-white text-base">10</span>
+            <span className="text-white text-base">{experience.max_players}</span>
           </div>
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Genre</span>
-            <span className="text-white text-base">All</span>
+            <span className="text-white text-base">{experience.genre}</span>
           </div>
         </div>
       </div>
       )}
+      {activeTab === 'store' && <p className="text-gray-400 mt-4">This experience has nothing for sale.</p>}
+      {activeTab === 'servers' && <p className="text-gray-400 mt-4">No servers are running.</p>}
     </div>
   )
 }

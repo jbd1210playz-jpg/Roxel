@@ -34,3 +34,17 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+## Roxel setup
+
+1. `yarn install` (or `npm install`)
+2. Copy `.example.env` to `.env.local` and fill it in:
+   - `DATABASE_URL`: a [Neon](https://neon.tech) Postgres connection string. The app uses Neon's HTTP driver, so an ordinary Postgres server won't work.
+   - `AUTH_SECRET`: a long random string, for example from `npx auth secret`
+   - `NEXTAUTH_URL`: the site address, for example `http://localhost:3000`
+   - `AUTH_TRUST_HOST=true`: only when you run `npm start` somewhere other than Vercel
+3. `npm run db:setup` creates the tables and demo data. It is safe to run again.
+4. `npm run dev`, then sign up on the site.
+5. `npm run db:admin -- yourname` gives that account access to `/admin`.
+
+Rox is demo currency. It has no cash value and no link to Roblox or Robux.

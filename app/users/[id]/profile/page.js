@@ -1,22 +1,38 @@
 import Link from 'next/link';
 import React from 'react';
-import FriendListItem from '@/app/_items/FriendsListItem';
 import ProfileGroupCarousel from './ProfileGroupCarousel';
 import RobloxBadge from './RobloxBadge';
 import Container from '@/app/Container';
-import HomeGameList from '@/app/_items/HomeGameList';
 import AvatarPreviewer from './AvatarPreviewer';
 import ProfilePreviousUsernames from './PreviousUsernames';
-import { getUserById } from '@/auth';
+import { notFound } from 'next/navigation';
+import Avatar from '@/app/_roxel/Avatar';
+import FriendButtons from '@/app/_roxel/FriendButtons';
+import { ExperienceCard, ItemCard, UserCard } from '@/app/_roxel/cards';
+import { commas, compact } from '@/app/lib/catalog';
+import {
+  getCreations, getFavoriteExperiences, getMe, getPeople, getProfile, getRelation, toId,
+} from '@/app/lib/data';
 
-export async function generateStaticParams() {
-  return Array.from(Array(20).keys()).map((value) => ({variable: value}));
+export async function generateMetadata({ params }) {
+  const id = toId((await params).id);
+  return { title: (id && (await getProfile(id))?.display_name) || 'Profile' };
 }
 
-export default async function UserProfile({ params }) {
-  const { id } = await params;
+export default async function UserProfile({ params, searchParams }) {
+  const id = toId((await params).id);
+  const profileUser = id && await getProfile(id);
+  if (!profileUser) notFound();
 
-  const profileUser = await getUserById(id);
+  const showCreations = (await searchParams).tab === 'creations';
+  const me = await getMe();
+  const isMe = me?.id === id;
+  const [relation, friends, favorites, creations] = await Promise.all([
+    me && !isMe ? getRelation(me.id, id) : { friendship: 'none', follows: false },
+    getPeople(id, 'friends', 9),
+    getFavoriteExperiences(id, 6),
+    showCreations ? getCreations(id) : null,
+  ]);
 
   const isPremium = true;
   const isVerified = profileUser.is_verified;
@@ -26,9 +42,10 @@ export default async function UserProfile({ params }) {
       <div className="section p-4">
         <div className="flex">
           <div
-            className="placeholder-spritesheet placeholder-avatar w-32 h-32 rounded-full"
-            style={{ backgroundSize: '128px', backgroundPosition: '0 256px' }}
-          />
+            className="w-32 h-32 rounded-full overflow-hidden bg-[#656668]"
+          >
+            <Avatar view="head" skin={profileUser.skin_color} items={profileUser.worn} className="w-full h-full" label={profileUser.display_name} />
+          </div>
           <div className="flex flex-col leading-tight ml-3">
             <div className="flex flex-grow-0 gap-2">
               <span className="text-[32px] font-extrabold">{profileUser.display_name}</span>
@@ -41,43 +58,57 @@ export default async function UserProfile({ params }) {
 
             <div className="mt-auto font-medium flex flex-row">
               <Link href={`/users/${id}/friends`}>
-                902
+                {compact(profileUser.friends)}
               </Link>
               {' '}
               <span className="text-sm font-normal text-gray-400 mr-3 ml-1">Friends</span>
               <Link href={`/users/${id}/friends/followers`}>
-                1.5M
+                {compact(profileUser.followers)}
               </Link>
               {' '}
               <span className="text-sm font-normal text-gray-400 mr-3 ml-1">Followers</span>
               <Link href={`/users/${id}/friends/following`}>
-                106
+                {compact(profileUser.following)}
               </Link>
               {' '}
               <span className="text-sm font-normal text-gray-400 ml-1">Following</span>
             </div>
           </div>
+          <div className="ml-auto self-end">
+            {isMe
+              ? <Link href="/my/account" className="border border-gray-400 rounded-lg px-4 py-2 font-medium hover:no-underline">Edit Profile</Link>
+              : <FriendButtons userId={id} {...relation} />}
+          </div>
         </div>
       </div>
 
       <div className="section mt-4 grid grid-cols-2 text-center font-medium">
-        <div
-          className="p-2 about-boxshadow"
-        >
+        <Link href={`/users/${id}/profile`} className={`p-2 hover:no-underline ${showCreations ? 'hover-about-boxshadow' : 'about-boxshadow'}`}>
           About
-        </div>
-        <div className="p-2 hover-about-boxshadow">
+        </Link>
+        <Link href={`/users/${id}/profile?tab=creations`} className={`p-2 hover:no-underline ${showCreations ? 'about-boxshadow' : 'hover-about-boxshadow'}`}>
           Creations
-        </div>
+        </Link>
       </div>
+      {showCreations && (
+        <div className="mt-4">
+          <div className="text-xl font-bold mb-2">Experiences</div>
+          {creations.experiences.length === 0 && <div className="text-gray-400">No public experiences yet.</div>}
+          <div className="flex flex-wrap gap-5">{creations.experiences.map((e) => <ExperienceCard key={e.id} experience={e} />)}</div>
+          <div className="text-xl font-bold mt-6 mb-2">Avatar Items</div>
+          {creations.items.length === 0 && <div className="text-gray-400">No items on sale yet.</div>}
+          <div className="grid grid-cols-6 gap-4">{creations.items.map((item) => <ItemCard key={item.id} item={item} />)}</div>
+        </div>
+      )}
+      {!showCreations && (
+      <>
       <div className="mt-2">
-        { /* changable content through tabs */ }
         <span className="text-xl font-bold">About</span>
-        <div className="text-gray-300 pb-5 border-b border-neutral-500">
-          Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed euismod, nisl quis
+        <div className="text-gray-300 pb-5 border-b border-neutral-500 whitespace-pre-wrap break-words">
+          {profileUser.bio || 'This user has not written anything yet.'}
         </div>
         <div className="flex text-sm pt-2">
-          <ProfilePreviousUsernames />
+          <ProfilePreviousUsernames usernames={[]} />
           <Link href={`/report-abuse/?userId=${id}`} className="ml-auto text-red-500 font-medium">
             Report Abuse
           </Link>
@@ -85,22 +116,14 @@ export default async function UserProfile({ params }) {
       </div>
 
       <div className="mt-4">
-        <AvatarPreviewer />
+        <AvatarPreviewer skin={profileUser.skin_color} items={profileUser.worn} />
       </div>
 
       <div className="mt-4">
-        <Container title="Friends (?)" href={`/users/${id}/friends`}>
+        <Container title={`Friends (${profileUser.friends})`} href={`/users/${id}/friends`}>
           <div className="flex shrink-0 overflow-auto">
-            { /* 9 items */}
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
+            {friends.length === 0 && <div className="text-gray-400">No friends yet.</div>}
+            {friends.map((friend) => <div key={friend.id} className="mr-5 shrink-0"><UserCard user={friend} /></div>)}
           </div>
         </Container>
       </div>
@@ -113,34 +136,25 @@ export default async function UserProfile({ params }) {
       </div>
 
       <div className="mt-3">
-        <Container title="Favourites" href="favourites">
-          <HomeGameList />
+        <Container title="Favourites" href={`/users/${id}/favourites`}>
+          {favorites.length === 0 && <div className="text-gray-400">No favorite experiences yet.</div>}
+          <div className="grid grid-cols-6 gap-3">
+            {favorites.map((e) => <ExperienceCard key={e.id} experience={e} />)}
+          </div>
         </Container>
       </div>
 
       <div className="mt-3">
-        <Container title="Roblox Badges" noSeeAll>
-          <div className="grid grid-cols-6 gap-3 w-full">
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-          </div>
+        <Container title="Roxel Badges" noSeeAll>
+          {profileUser.is_admin
+            ? <div className="grid grid-cols-6 gap-3 w-full"><RobloxBadge /></div>
+            : <div className="text-gray-400">No badges yet.</div>}
         </Container>
       </div>
 
       <div className="mt-3">
         <Container title="Badges" noSeeAll>
-          <div className="grid grid-cols-6 gap-3 w-full">
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-            <RobloxBadge />
-          </div>
+          <div className="text-gray-400">No badges yet.</div>
         </Container>
       </div>
 
@@ -152,15 +166,17 @@ export default async function UserProfile({ params }) {
           <div className="bg-neutral-700 w-full p-3 flex">
             <div className="flex flex-col flex-1 text-center">
               <span className="text-gray-400 font-medium">Join Date</span>
-              <span className="text-white font-bold">04/03/2002</span>
+              <span className="text-white font-bold">{new Date(profileUser.created_at).toLocaleDateString('en-US', { timeZone: 'UTC' })}</span>
             </div>
             <div className="flex flex-col flex-1 text-center">
               <span className="text-gray-400 font-medium">Place Visits</span>
-              <span className="text-white font-bold">0</span>
+              <span className="text-white font-bold">{commas(profileUser.place_visits)}</span>
             </div>
           </div>
         </Container>
       </div>
+      </>
+      )}
     </div>
   );
 }

@@ -4,11 +4,12 @@ import Tippy from '@tippyjs/react';
 import { roundArrow } from 'tippy.js';
 import 'tippy.js/dist/svg-arrow.css';
 
-export default function ProfilePreviousUsernames() {
+export default function ProfilePreviousUsernames({ usernames }) {
+    if (!usernames.length) return null;
     return (
         <span className="text-gray-400">
         <Tippy
-          content="olliedean"
+          content={usernames.join(", ")}
           placement="bottom"
           className="bg-neutral-900 px-3 py-1 text-sm text-gray-400"
           arrow={roundArrow}

@@ -1,0 +1,193 @@
+import "server-only";
+import { cache } from "react";
+import { neon } from "@neondatabase/serverless";
+import { auth } from "@/auth";
+
+export const db = () => neon(process.env.DATABASE_URL);
+
+const PAGE = 24;
+const like = (text) => (text ? `%${text.replace(/[\\%_]/g, "\\$&")}%` : null);
+// Route params arrive as text; anything that isn't a sane id is "not found".
+export const toId = (value) => (/^[1-9]\d{0,8}$/.test(String(value)) ? Number(value) : null);
+
+const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color,
+  u.inventory_privacy, u.friend_privacy, u.created_at,
+  COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
+    'color', i.color, 'color2', i.color2) ORDER BY i.type)
+    FROM equipped q JOIN items i ON i.id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
+const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.is_verified AS creator_verified`;
+const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
+  (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites`;
+
+// The signed-in user, read fresh from the database on each request.
+export const getMe = cache(async () => {
+  const session = await auth();
+  const id = session?.userData?.id;
+  if (!id) return null;
+  const [me] = await db()(`SELECT ${USER_FIELDS}, u.robux, u.email FROM users u WHERE u.id = $1`, [id]);
+  return me ?? null;
+});
+
+export const getProfile = cache(async (id) => {
+  const [user] = await db()(`SELECT ${USER_FIELDS},
+      (SELECT count(*)::int FROM friendships WHERE accepted AND u.id IN (requester_id, addressee_id)) AS friends,
+      (SELECT count(*)::int FROM follows WHERE followed_id = u.id) AS followers,
+      (SELECT count(*)::int FROM follows WHERE follower_id = u.id) AS following,
+      (SELECT COALESCE(sum(visits), 0)::int FROM experiences WHERE creator_id = u.id AND is_public) AS place_visits
+    FROM users u WHERE u.id = $1`, [id]);
+  return user ?? null;
+});
+
+// How the viewer relates to a profile: none | sent | received | friends, plus follows.
+export async function getRelation(viewerId, userId) {
+  const [row] = await db()`
+    SELECT
+      (SELECT CASE WHEN accepted THEN 'friends' WHEN requester_id = ${viewerId} THEN 'sent' ELSE 'received' END
+        FROM friendships
+        WHERE LEAST(requester_id, addressee_id) = LEAST(${viewerId}::int, ${userId}::int)
+          AND GREATEST(requester_id, addressee_id) = GREATEST(${viewerId}::int, ${userId}::int)) AS friendship,
+      EXISTS (SELECT 1 FROM follows WHERE follower_id = ${viewerId} AND followed_id = ${userId}) AS follows`;
+  return { friendship: row.friendship ?? "none", follows: row.follows };
+}
+
+export async function getPeople(userId, kind, limit = 60) {
+  const match = {
+    friends: `(u.id IN (SELECT CASE WHEN requester_id = $1 THEN addressee_id ELSE requester_id END
+      FROM friendships WHERE accepted AND $1 IN (requester_id, addressee_id)))`,
+    followers: `u.id IN (SELECT follower_id FROM follows WHERE followed_id = $1)`,
+    following: `u.id IN (SELECT followed_id FROM follows WHERE follower_id = $1)`,
+    requests: `u.id IN (SELECT requester_id FROM friendships WHERE NOT accepted AND addressee_id = $1)`,
+  }[kind];
+  return db()(`SELECT ${USER_FIELDS} FROM users u WHERE ${match} ORDER BY lower(u.display_name) LIMIT $2`, [userId, limit]);
+}
+
+export async function searchUsers(keyword) {
+  if (!keyword) return [];
+  return db()(`SELECT ${USER_FIELDS} FROM users u
+    WHERE u.username ILIKE $1 OR u.display_name ILIKE $1
+    ORDER BY lower(u.username) = lower($2) DESC, u.id LIMIT 60`, [like(keyword), keyword]);
+}
+
+const ITEM_SORTS = {
+  relevance: "i.sales DESC, i.id", newest: "i.created_at DESC, i.id DESC", favorites: "favorites DESC, i.sales DESC, i.id",
+  "price-low": "i.price, i.id", "price-high": "i.price DESC, i.id",
+};
+
+export async function searchItems({ keyword, type, creator, min, max, sort, offSale, page = 1 }) {
+  const rows = await db()(`SELECT ${ITEM_FIELDS}, count(*) OVER ()::int AS total,
+      (SELECT count(*)::int FROM item_favorites f WHERE f.item_id = i.id) AS favorites
+    FROM items i JOIN users c ON c.id = i.creator_id
+    WHERE ($1::text IS NULL OR i.name ILIKE $1 OR i.style ILIKE $1 OR i.type ILIKE $1)
+      AND ($2::text IS NULL OR i.type = $2)
+      AND ($3::text IS NULL OR c.username ILIKE $3 OR c.display_name ILIKE $3)
+      AND ($4::int IS NULL OR i.price >= $4)
+      AND ($5::int IS NULL OR i.price <= $5)
+      AND ($6::boolean OR i.on_sale)
+    ORDER BY ${ITEM_SORTS[sort] ?? ITEM_SORTS.relevance}
+    LIMIT ${PAGE} OFFSET $7`,
+  [like(keyword), type || null, like(creator), min ?? null, max ?? null, Boolean(offSale), (page - 1) * PAGE]);
+  return { items: rows, total: rows[0]?.total ?? 0, pages: Math.ceil((rows[0]?.total ?? 0) / PAGE) };
+}
+
+export async function getItem(id, viewerId = null) {
+  const [item] = await db()(`SELECT ${ITEM_FIELDS},
+      (SELECT count(*)::int FROM item_favorites f WHERE f.item_id = i.id) AS favorites,
+      EXISTS (SELECT 1 FROM item_favorites f WHERE f.item_id = i.id AND f.user_id = $2) AS favorited,
+      EXISTS (SELECT 1 FROM inventory v WHERE v.item_id = i.id AND v.user_id = $2) AS owned
+    FROM items i JOIN users c ON c.id = i.creator_id WHERE i.id = $1`, [id, viewerId]);
+  return item ?? null;
+}
+
+export async function getInventory(userId) {
+  return db()(`SELECT ${ITEM_FIELDS}, v.acquired_at FROM inventory v
+    JOIN items i ON i.id = v.item_id JOIN users c ON c.id = i.creator_id
+    WHERE v.user_id = $1 ORDER BY v.acquired_at DESC, i.id DESC`, [userId]);
+}
+
+export async function getOwnedIds(userId) {
+  if (!userId) return new Set();
+  const rows = await db()`SELECT item_id FROM inventory WHERE user_id = ${userId}`;
+  return new Set(rows.map((r) => r.item_id));
+}
+
+export const canSeeInventory = async (viewer, user) => {
+  if (user.inventory_privacy === "everyone" || viewer?.id === user.id) return true;
+  if (user.inventory_privacy === "friends" && viewer) return (await getRelation(viewer.id, user.id)).friendship === "friends";
+  return false;
+};
+
+export const getOutfits = (userId) => db()`
+  SELECT o.id, o.name, o.skin_color, COALESCE((
+    SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2))
+    FROM items i WHERE i.id = ANY(o.item_ids)), '[]'::json) AS items
+  FROM outfits o WHERE o.user_id = ${userId} ORDER BY o.id DESC`;
+
+export const getFavoriteItems = (userId) => db()(`SELECT ${ITEM_FIELDS} FROM item_favorites f
+  JOIN items i ON i.id = f.item_id JOIN users c ON c.id = i.creator_id
+  WHERE f.user_id = $1 ORDER BY f.created_at DESC LIMIT 100`, [userId]);
+
+export const getFavoriteExperiences = (userId, limit = 100) => db()(`SELECT ${EXPERIENCE_FIELDS} FROM experience_favorites v
+  JOIN experiences e ON e.id = v.experience_id JOIN users c ON c.id = e.creator_id
+  WHERE v.user_id = $1 AND e.is_public ORDER BY v.created_at DESC LIMIT $2`, [userId, limit]);
+
+const CHART_SORTS = {
+  "top-trending": "e.playing DESC, e.id",
+  "up-and-coming": "(e.created_at > now() - interval '90 days') DESC, e.rating DESC, e.playing DESC, e.id",
+  "top-rated": "e.rating DESC, e.playing DESC, e.id",
+  "most-visited": "e.visits DESC, e.id",
+  "most-favorited": "favorites DESC, e.playing DESC, e.id",
+};
+
+export const getChart = (section, { device, genre, limit = 12 } = {}) => db()(`SELECT ${EXPERIENCE_FIELDS}
+  FROM experiences e JOIN users c ON c.id = e.creator_id
+  WHERE e.is_public AND ($1::text IS NULL OR $1 = ANY(e.devices)) AND ($2::text IS NULL OR e.genre = $2)
+  ORDER BY ${CHART_SORTS[section]} LIMIT $3`, [device || null, genre || null, limit]);
+
+export const searchExperiences = (keyword) => db()(`SELECT ${EXPERIENCE_FIELDS}
+  FROM experiences e JOIN users c ON c.id = e.creator_id
+  WHERE e.is_public AND (e.name ILIKE $1 OR e.genre ILIKE $1) ORDER BY e.playing DESC, e.id LIMIT 60`, [like(keyword)]);
+
+// Private experiences are only visible to their creator.
+export async function getExperience(id, viewerId = null) {
+  const [row] = await db()(`SELECT ${EXPERIENCE_FIELDS},
+      EXISTS (SELECT 1 FROM experience_favorites f WHERE f.experience_id = e.id AND f.user_id = $2) AS favorited
+    FROM experiences e JOIN users c ON c.id = e.creator_id
+    WHERE e.id = $1 AND (e.is_public OR e.creator_id = $2)`, [id, viewerId]);
+  return row ?? null;
+}
+
+export async function getCreations(userId, { includePrivate = false } = {}) {
+  const [experiences, items] = await Promise.all([
+    db()(`SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
+      WHERE e.creator_id = $1 AND (e.is_public OR $2::boolean) ORDER BY e.updated_at DESC, e.id DESC`, [userId, includePrivate]),
+    db()(`SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
+      WHERE i.creator_id = $1 AND (i.on_sale OR $2::boolean) ORDER BY i.created_at DESC, i.id DESC`, [userId, includePrivate]),
+  ]);
+  return { experiences, items };
+}
+
+export const getRecentSearches = (userId) => db()`
+  SELECT keyword FROM search_history WHERE user_id = ${userId} ORDER BY searched_at DESC LIMIT 10`;
+
+export const getTransactions = (userId) => db()`
+  SELECT t.id, t.kind, t.amount, t.note, t.created_at, t.item_id, i.name AS item_name
+  FROM transactions t LEFT JOIN items i ON i.id = t.item_id
+  WHERE t.user_id = ${userId} AND t.created_at > now() - interval '1 year'
+  ORDER BY t.id DESC LIMIT 500`;
+
+export async function getAdminData({ tab, keyword, page }) {
+  const [stats] = await db()`SELECT
+    (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM items) AS items,
+    (SELECT count(*)::int FROM experiences) AS experiences,
+    (SELECT count(*)::int FROM transactions WHERE kind = 'purchase') AS purchases`;
+  const query = {
+    users: `SELECT id, username, display_name, robux, is_verified, is_admin, created_at FROM users
+      WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
+    items: `SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
+      WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY i.id DESC`,
+    experiences: `SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
+      WHERE $1::text IS NULL OR e.name ILIKE $1 ORDER BY e.id DESC`,
+  }[tab];
+  const rows = await db()(`${query} LIMIT 26 OFFSET $2`, [like(keyword), (page - 1) * 25]);
+  return { stats, rows: rows.slice(0, 25), hasMore: rows.length > 25 };
+}

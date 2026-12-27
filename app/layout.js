@@ -4,6 +4,7 @@ import Footer from "./Footer";
 import GlobalAlert from "./GlobalAlert";
 import "./globals.css";
 import "./icons.css";
+import "./roxel.css";
 import Header from "./Header/Header";
 import Sidebar from "./_sidebar/Sidebar";
 
@@ -13,8 +14,8 @@ config.autoAddCss = false
 
 export const metadata = {
   title: {
-    template: "%s - Roblox",
-    default: "Roblox",
+    template: "%s - Roxel",
+    default: "Roxel",
   }
 }
 

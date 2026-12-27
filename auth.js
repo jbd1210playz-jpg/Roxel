@@ -37,6 +37,17 @@ export async function getUser (email) {
     }
 }
 
+async function getUserByUsername (username) {
+    try {
+        const sql = neon(process.env.DATABASE_URL);
+        const user = await sql`SELECT * FROM users WHERE lower(username) = lower(${username}) ORDER BY username = ${username} DESC LIMIT 1`;
+        return user[0];
+    } catch (error) {
+        console.error(error);
+        return null;
+    }
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
     ...authConfig,
     providers: [Credentials({
@@ -47,7 +58,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             }).safeParse(credentials);
 
             if(parsedCredentials.success) {
-                const user = await getUser(parsedCredentials.data.username);
+                const user = await getUser(parsedCredentials.data.username)
+                    ?? await getUserByUsername(parsedCredentials.data.username);
                 if(!user) return null;
                 const passwordMatch = await bcrypt.compare(parsedCredentials.data.password, user.password);
 
@@ -60,9 +72,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     })],
     callbacks: {
         session: async ({session}) => {
-            console.log(session.user.email);
             const user = await getUser(session.user.email);
-            console.log(user);
             session.userData = {
                 id: user.id,
                 username: user.username,

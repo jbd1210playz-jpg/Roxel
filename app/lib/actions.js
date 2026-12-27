@@ -1,13 +1,17 @@
 "use server";
 
-import { signIn, signUp } from "@/auth";
+import { signIn } from "@/auth";
+import { unstable_rethrow } from "next/navigation";
 
 export async function authenticate(prevState, formData) {
-    console.log(formData);
     try {
+        // Without this, signing in returns to the page it was sent from: /login.
+        formData.set("redirectTo", "/home");
         await signIn("credentials", formData);
     } catch (error) {
-        console.log(error);
+        // A successful login redirects by throwing, so let that through.
+        unstable_rethrow(error);
+        console.error("Login failed:", error.type ?? error.message);
         switch(error.type) {
             case "CredentialsSignin":
                 return 'Invalid username or password';

@@ -1,3 +1,5 @@
+"use client";
+
 import Image from "next/image";
 
 export default function NotFound() {
@@ -17,12 +19,14 @@ export default function NotFound() {
                 <button
                   className="bg-white text-gray-700 p-1 font-medium px-6 rounded-lg text-lg"
                   type="button"
+                  onClick={() => window.history.back()}
                 >
                   Back
                 </button>
                 <button
                   className="bg-opacity-0 text-slate-300 p-1 font-medium px-6 rounded-lg text-lg border-[1px] border-slate-300 ml-3"
                   type="button"
+                  onClick={() => { window.location.href = "/home"; }}
                 >
                   Home
                 </button>
@@ -35,6 +39,7 @@ export default function NotFound() {
             src="https://images.rbxcdn.com/9281912c23312bc0d08ab750afa588cc.png"
             height={300}
             width={300}
+            alt=""
           />
         </div>
       </div>

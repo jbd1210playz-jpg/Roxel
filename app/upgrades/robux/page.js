@@ -1,17 +1,17 @@
 import RobuxStoreComponent from "./RobuxStoreComponent";
 
 export const metadata = {
-  title: "Buy Robux",
+  title: "Buy Rox",
 }
 
 export default function RobuxPage() {
   return (
     <div className="max-w-5xl mx-auto">
       <div className="w-full p-10 bg-neutral-900 text-center mt-5">
-        <span className="text-2xl font-bold">Buy Robux</span>
+        <span className="text-2xl font-bold">Buy Rox</span>
         <br />
         <span className="text-sm text-neutral-300">
-          Robux allows you to purchase upgrades for your avatar
+          Rox allows you to purchase upgrades for your avatar
           {' '}
           or buy special abilities in experiences.
         </span>

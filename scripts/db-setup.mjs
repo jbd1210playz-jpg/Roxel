@@ -1,0 +1,274 @@
+// Creates the tables Roxel needs and fills them with demo data.
+// Safe to run again: it only adds what is missing and never deletes anything.
+//   npm run db:setup
+import nextEnv from "@next/env";
+import { neon } from "@neondatabase/serverless";
+
+nextEnv.loadEnvConfig(process.cwd());
+if (!process.env.DATABASE_URL && process.argv.includes("--optional")) {
+  console.warn("DATABASE_URL is not set, so database setup was skipped. The site needs it to work.");
+  process.exit(0);
+}
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL is not set. Copy .example.env to .env.local and fill it in.");
+  process.exit(1);
+}
+const sql = neon(process.env.DATABASE_URL);
+
+const schema = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id serial PRIMARY KEY,
+    username text NOT NULL,
+    password text NOT NULL,
+    email text NOT NULL,
+    display_name text,
+    is_verified boolean NOT NULL DEFAULT false,
+    robux integer NOT NULL DEFAULT 1000
+  )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name text`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified boolean DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS robux integer DEFAULT 0`,
+  `ALTER TABLE users ALTER COLUMN robux SET DEFAULT 1000`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS bio text NOT NULL DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS skin_color text NOT NULL DEFAULT '#e8b48c'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS inventory_privacy text NOT NULL DEFAULT 'everyone'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS friend_privacy text NOT NULL DEFAULT 'everyone'`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now()`,
+  `UPDATE users SET robux = 0 WHERE robux IS NULL`,
+  `UPDATE users SET display_name = username WHERE display_name IS NULL OR display_name = ''`,
+
+  `CREATE TABLE IF NOT EXISTS items (
+    id serial PRIMARY KEY,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    type text NOT NULL CHECK (type IN ('hat','hair','face','shirt','pants','back')),
+    style text NOT NULL,
+    color text NOT NULL,
+    color2 text NOT NULL,
+    price integer NOT NULL DEFAULT 0 CHECK (price >= 0),
+    on_sale boolean NOT NULL DEFAULT true,
+    creator_id integer NOT NULL REFERENCES users(id),
+    sales integer NOT NULL DEFAULT 0,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS inventory (
+    user_id integer NOT NULL REFERENCES users(id),
+    item_id integer NOT NULL REFERENCES items(id),
+    acquired_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, item_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS equipped (
+    user_id integer NOT NULL,
+    slot text NOT NULL,
+    item_id integer NOT NULL,
+    PRIMARY KEY (user_id, slot),
+    FOREIGN KEY (user_id, item_id) REFERENCES inventory(user_id, item_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS outfits (
+    id serial PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id),
+    name text NOT NULL,
+    skin_color text NOT NULL,
+    item_ids integer[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS experiences (
+    id serial PRIMARY KEY,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    genre text NOT NULL,
+    creator_id integer NOT NULL REFERENCES users(id),
+    is_public boolean NOT NULL DEFAULT false,
+    playing integer NOT NULL DEFAULT 0,
+    visits integer NOT NULL DEFAULT 0,
+    rating integer NOT NULL DEFAULT 0,
+    max_players integer NOT NULL DEFAULT 10,
+    devices text[] NOT NULL DEFAULT '{computer,phone,tablet,console}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE TABLE IF NOT EXISTS item_favorites (
+    user_id integer NOT NULL REFERENCES users(id),
+    item_id integer NOT NULL REFERENCES items(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, item_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS experience_favorites (
+    user_id integer NOT NULL REFERENCES users(id),
+    experience_id integer NOT NULL REFERENCES experiences(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, experience_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS search_history (
+    user_id integer NOT NULL REFERENCES users(id),
+    keyword text NOT NULL,
+    searched_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, keyword)
+  )`,
+  `CREATE TABLE IF NOT EXISTS transactions (
+    id serial PRIMARY KEY,
+    user_id integer NOT NULL REFERENCES users(id),
+    kind text NOT NULL CHECK (kind IN ('purchase','sale','adjustment')),
+    amount integer NOT NULL,
+    item_id integer REFERENCES items(id),
+    note text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS transactions_user_idx ON transactions (user_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS friendships (
+    requester_id integer NOT NULL REFERENCES users(id),
+    addressee_id integer NOT NULL REFERENCES users(id),
+    accepted boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (requester_id <> addressee_id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS friendships_pair_idx
+    ON friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id))`,
+  `CREATE TABLE IF NOT EXISTS follows (
+    follower_id integer NOT NULL REFERENCES users(id),
+    followed_id integer NOT NULL REFERENCES users(id),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (follower_id, followed_id),
+    CHECK (follower_id <> followed_id)
+  )`,
+];
+
+for (const statement of schema) await sql(statement);
+
+try {
+  await sql(`CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_idx ON users (lower(username))`);
+} catch {
+  console.warn("Warning: some usernames differ only by upper/lower case, so the unique-username index was skipped.");
+}
+
+// ---- demo data ----
+// Demo accounts have no usable password, so nobody can sign in as them.
+async function demoUser(username, displayName, bio, skin, verified = false) {
+  const found = await sql`SELECT id FROM users WHERE lower(username) = lower(${username})`;
+  if (found.length) return found[0].id;
+  const [row] = await sql`
+    INSERT INTO users (username, display_name, password, email, bio, skin_color, is_verified, robux)
+    VALUES (${username}, ${displayName}, '!', ${`${username}@demo.roxel.local`}, ${bio}, ${skin}, ${verified}, 0)
+    RETURNING id`;
+  return row.id;
+}
+
+const roxel = await demoUser("roxel", "Roxel", "The official Roxel account.", "#9aa7b8", true);
+const nova = await demoUser("nova_demo", "Nova", "Demo account. I make hats and noisy party games.", "#8d5a3b");
+const kit = await demoUser("kit_demo", "Kit", "Demo account. Obby builder.", "#f0c9a4");
+const juno = await demoUser("juno_demo", "Juno", "Demo account. Clothes, capes and cosy worlds.", "#c98a5e");
+
+const [{ count: itemCount }] = await sql`SELECT count(*)::int AS count FROM items`;
+if (itemCount === 0) {
+  // name, type, style, color, color2, price, creator, sales, on sale
+  const items = [
+    ["Everyday Cap", "hat", "cap", "#2f6fde", "#1d4693", 0, roxel, 9120],
+    ["Sunset Cap", "hat", "cap", "#f2793a", "#8c2f5b", 45, nova, 1240],
+    ["Snowday Beanie", "hat", "beanie", "#d8434e", "#ffffff", 60, nova, 3310],
+    ["Mint Beanie", "hat", "beanie", "#4cc3a5", "#e9fff8", 60, juno, 870],
+    ["Paper Crown", "hat", "crown", "#f3c33c", "#e2574c", 150, roxel, 2205],
+    ["Midnight Crown", "hat", "crown", "#3b3f63", "#7fd6ff", 900, nova, 96],
+    ["Apprentice Wizard Hat", "hat", "wizard", "#5b3fa8", "#f7d774", 250, kit, 1480],
+    ["Swamp Witch Hat", "hat", "wizard", "#3f5a34", "#c7e06b", 250, kit, 610],
+    ["Studio Headphones", "hat", "headphones", "#2b2e34", "#ff5a7a", 120, roxel, 5400],
+    ["Bubblegum Headphones", "hat", "headphones", "#f59ac0", "#7ce0e6", 120, juno, 1930],
+    ["Signal Antenna", "hat", "antenna", "#8d99a8", "#4be08a", 35, kit, 720],
+    ["Party Cone", "hat", "party", "#44b3f0", "#ffd84a", 25, nova, 2890],
+    ["Spiky Shock", "hair", "spikes", "#e8c14c", "#b98d1f", 80, nova, 1650],
+    ["Blue Voltage Spikes", "hair", "spikes", "#3d8bf2", "#1e4fa3", 95, nova, 1120],
+    ["Neat Bob", "hair", "bob", "#5a3524", "#3b2015", 0, roxel, 7800],
+    ["Copper Bob", "hair", "bob", "#c4622d", "#8c3e16", 70, juno, 940],
+    ["Cloud Curls", "hair", "curls", "#2c2320", "#463833", 75, juno, 2470],
+    ["Rose Curls", "hair", "curls", "#e58aa6", "#c05d7f", 90, juno, 1380],
+    ["Top Bun", "hair", "bun", "#7a4a2b", "#50301b", 65, juno, 1015],
+    ["Friendly Smile", "face", "smile", "#26282c", "#e2574c", 0, roxel, 12050],
+    ["Big Grin", "face", "grin", "#26282c", "#ffffff", 30, roxel, 4110],
+    ["Sly Wink", "face", "wink", "#26282c", "#e2574c", 40, kit, 1770],
+    ["Cool Shades", "face", "shades", "#17181b", "#5ac8fa", 110, nova, 3640],
+    ["Sleepy", "face", "sleepy", "#26282c", "#8fb7ff", 20, juno, 880],
+    ["Whoa", "face", "surprised", "#26282c", "#b8404c", 20, kit, 530],
+    ["Plain Tee", "shirt", "tee", "#f2f2f2", "#cfd3d8", 0, roxel, 10400],
+    ["Lagoon Tee", "shirt", "tee", "#28a7a0", "#147a74", 15, juno, 660],
+    ["Sailor Stripes", "shirt", "stripes", "#f5f5f5", "#2d4f8f", 40, juno, 1820],
+    ["Hazard Stripes", "shirt", "stripes", "#f0b429", "#26282c", 40, kit, 990],
+    ["Cosy Hoodie", "shirt", "hoodie", "#6c5ce7", "#4b3fb0", 85, juno, 4080],
+    ["Ember Hoodie", "shirt", "hoodie", "#d9482b", "#9c2c15", 85, nova, 2120],
+    ["Pilot Jacket", "shirt", "jacket", "#5b4632", "#d9c8a6", 180, kit, 760],
+    ["Star Player Tee", "shirt", "star", "#2f3542", "#ffd84a", 50, nova, 1590],
+    ["Blue Jeans", "pants", "jeans", "#3a5f95", "#28456f", 0, roxel, 9900],
+    ["Black Jeans", "pants", "jeans", "#2d3036", "#17181b", 30, roxel, 3120],
+    ["Beach Shorts", "pants", "shorts", "#ff8f5a", "#fff0d6", 25, nova, 1210],
+    ["Track Joggers", "pants", "joggers", "#33383f", "#58d3a2", 55, kit, 1440],
+    ["Checkered Pants", "pants", "checks", "#c94f5d", "#7a2833", 60, juno, 470],
+    ["Paper Wings", "back", "wings", "#f4f6fa", "#c3cddd", 300, juno, 1330],
+    ["Ember Wings", "back", "wings", "#ff7a45", "#b32d1b", 650, nova, 285],
+    ["Hero Cape", "back", "cape", "#c8323f", "#8a1e29", 140, kit, 2030],
+    ["Trail Backpack", "back", "backpack", "#4d8a57", "#e5c07b", 90, kit, 1160],
+    ["Retired Founder Cape", "back", "cape", "#1f2433", "#f3c33c", 500, roxel, 48, false],
+  ];
+  for (const [name, type, style, color, color2, price, creator, sales, onSale = true] of items) {
+    const [item] = await sql`
+      INSERT INTO items (name, description, type, style, color, color2, price, creator_id, sales, on_sale, created_at)
+      VALUES (${name}, ${`${name}, made for Roxel avatars. Demo item.`}, ${type}, ${style}, ${color}, ${color2},
+              ${price}, ${creator}, ${sales}, ${onSale}, now() - random() * interval '200 days')
+      RETURNING id`;
+    await sql`INSERT INTO inventory (user_id, item_id) VALUES (${creator}, ${item.id})`;
+  }
+  const looks = {
+    [roxel]: ["Everyday Cap", "Friendly Smile", "Plain Tee", "Blue Jeans"],
+    [nova]: ["Blue Voltage Spikes", "Cool Shades", "Ember Hoodie", "Beach Shorts", "Ember Wings"],
+    [kit]: ["Apprentice Wizard Hat", "Sly Wink", "Pilot Jacket", "Track Joggers", "Hero Cape"],
+    [juno]: ["Rose Curls", "Sleepy", "Sailor Stripes", "Checkered Pants", "Paper Wings"],
+  };
+  for (const [userId, names] of Object.entries(looks)) {
+    await sql`
+      INSERT INTO equipped (user_id, slot, item_id)
+      SELECT ${Number(userId)}, i.type, i.id FROM items i
+      JOIN inventory v ON v.item_id = i.id AND v.user_id = ${Number(userId)}
+      WHERE i.name = ANY(${names})
+      ON CONFLICT DO NOTHING`;
+  }
+}
+
+const [{ count: experienceCount }] = await sql`SELECT count(*)::int AS count FROM experiences`;
+if (experienceCount === 0) {
+  const all = ["computer", "phone", "tablet", "console"];
+  const noConsole = ["computer", "phone", "tablet"];
+  // The first row becomes /games/1, which the home page already links to.
+  const experiences = [
+    ["MIC UP 🔊", "MIC UP is a game where you can talk to your friends and play games with them. You can also listen to music and play with the bots in the game. This game is a fun and interactive game where you can meet new people and make new friends.", "Social", roxel, 101000, 48200000, 95, all, 700],
+    ["Skyline Scramble", "Leap across rooftops before the sun goes down.", "Obby", kit, 45600, 21400000, 93, all, 410],
+    ["Lantern Camp", "Gather wood, keep the fire lit and make it to sunrise.", "Survival", juno, 38900, 16750000, 91, all, 300],
+    ["Noodle Shop Tycoon", "Start with one stove. End with a noodle empire.", "Tycoon", nova, 30250, 19900000, 90, all, 520],
+    ["Turbo Tangle", "Short tracks, tight corners, no brakes.", "Racing", kit, 27800, 9400000, 88, all, 210],
+    ["Paper Knights", "Foldable armour and very sharp origami swords.", "Battle", nova, 24100, 13200000, 86, noConsole, 360],
+    ["Tile Whisperer", "One hundred quiet rooms, each with one puzzle.", "Puzzle", juno, 11800, 3100000, 97, noConsole, 45],
+    ["Beekeeper Simulator", "Raise bees, sell honey, unlock the moon hive.", "Simulator", nova, 52300, 33800000, 92, all, 600],
+    ["Harbour Town", "Pick a job, buy a boat, meet the neighbours.", "Social", juno, 33400, 25100000, 89, all, 480],
+    ["Lava Ladder", "It only goes up. So does the lava.", "Obby", kit, 19700, 5200000, 84, all, 30],
+    ["Night Train", "Six carriages, one stowaway, no lights.", "Survival", nova, 21600, 4300000, 94, ["computer", "console"], 25],
+    ["Rocket Depot Tycoon", "Build, launch, rebuild what is left.", "Tycoon", kit, 14200, 6900000, 87, all, 150],
+    ["Drift Dunes", "Buggy racing on sand that never stays still.", "Racing", roxel, 9800, 2700000, 85, ["computer", "console"], 60],
+    ["Bubble Brawl", "Knock everyone off the island with soap.", "Battle", roxel, 17500, 8800000, 90, all, 190],
+    ["Cloud Garden", "Plant seeds that fall upward.", "Simulator", juno, 8600, 1200000, 96, noConsole, 14],
+    ["Clockwork Maze", "The walls move every sixty seconds.", "Puzzle", kit, 6400, 980000, 91, all, 18],
+  ];
+  for (const [name, description, genre, creator, playing, visits, rating, devices, age] of experiences) {
+    await sql`
+      INSERT INTO experiences (name, description, genre, creator_id, is_public, playing, visits, rating, devices, created_at, updated_at)
+      VALUES (${name}, ${description}, ${genre}, ${creator}, true, ${playing}, ${visits}, ${rating}, ${devices},
+              now() - ${age}::int * interval '1 day', now() - (${age}::int / 10) * interval '1 day')`;
+  }
+}
+
+await sql`
+  INSERT INTO friendships (requester_id, addressee_id, accepted)
+  VALUES (${nova}, ${roxel}, true), (${kit}, ${roxel}, true), (${juno}, ${roxel}, true), (${nova}, ${juno}, true)
+  ON CONFLICT DO NOTHING`;
+await sql`
+  INSERT INTO follows (follower_id, followed_id)
+  VALUES (${nova}, ${roxel}), (${kit}, ${roxel}), (${juno}, ${roxel}), (${kit}, ${nova})
+  ON CONFLICT DO NOTHING`;
+
+console.log("Database ready.");

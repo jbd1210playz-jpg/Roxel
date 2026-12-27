@@ -11,7 +11,7 @@ export default function LoginPage() {
 
     return (
         <div className="mx-auto bg-[#393b3d] w-96 mt-10 p-4">
-            <div className="text-center text-2xl font-black">Login to Roblox</div>
+            <div className="text-center text-2xl font-black">Login to Roxel</div>
             <div className="mt-4">
                 <form action={formAction}>
                     <input type="text" name="username" className="w-full bg-neutral-900 text-white p-2 rounded-md" placeholder="Username" />

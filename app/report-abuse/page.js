@@ -8,7 +8,7 @@ export default function ReportAbusePage() {
       <h1 className="text-3xl font-bold">Report Abuse</h1>
       <div className="bg-neutral-700 w-full mt-4 p-3">
         <div className="w-full border-b-[1px] border-neutral-300 pb-3 text-lg font-medium ">
-          Tell us how you think ollie is breaking the rules of Roblox.
+          Tell us how you think ollie is breaking the rules of Roxel.
         </div>
         <div className="flex flex-col">
           <span className="text-sm font-bold mt-3 text-neutral-400">Subject:</span>
@@ -41,7 +41,7 @@ export default function ReportAbusePage() {
           Not sure if the thing you are trying to report is really against the rules?
         </div>
         <p className="mt-2">
-          Some of the basic rules of Roblox include the following:
+          Some of the basic rules of Roxel include the following:
           <ul className="list-disc ml-9">
             <li>No swear words</li>
             <li>No account sharing or trading</li>
@@ -59,7 +59,7 @@ export default function ReportAbusePage() {
           </a>
           Users who don&apos;t follow the rules
           will get a warning at first but if they keep it up we may ask them to not
-          come to Roblox anymore. That way we can keep Roblox fun and safe!
+          come to Roxel anymore. That way we can keep Roxel fun and safe!
         </p>
       </div>
     </div>

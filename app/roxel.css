@@ -1,0 +1,19 @@
+/* Roxel-only additions. Loaded after icons.css so the coin replaces the old one at the same size. */
+.icon-spritesheet-5.icon-robux,
+.icon-spritesheet-5.icon-robux-small {
+  background-image: url('/rox-coin.svg');
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
+@keyframes avatar-sway {
+  0%, 100% { transform: perspective(700px) rotateY(-28deg); }
+  50% { transform: perspective(700px) rotateY(28deg); }
+}
+
+.avatar-sway { animation: avatar-sway 6s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-sway { animation: none; }
+}

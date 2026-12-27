@@ -1,0 +1,32 @@
+// Shared constants: safe to import from both server and client code.
+export const ITEM_TYPES = {
+  hat: { label: "Hats", one: "Hat", styles: ["cap", "beanie", "crown", "wizard", "headphones", "antenna", "party"] },
+  hair: { label: "Hair", one: "Hair", styles: ["spikes", "bob", "curls", "bun"] },
+  face: { label: "Faces", one: "Face", styles: ["smile", "grin", "wink", "shades", "sleepy", "surprised"] },
+  shirt: { label: "Shirts", one: "Shirt", styles: ["tee", "stripes", "hoodie", "jacket", "star"] },
+  pants: { label: "Pants", one: "Pants", styles: ["jeans", "shorts", "joggers", "checks"] },
+  back: { label: "Back", one: "Back accessory", styles: ["wings", "cape", "backpack"] },
+};
+
+export const SKIN_COLORS = [
+  "#fbe0c8", "#f0c9a4", "#e8b48c", "#c98a5e", "#a86c43", "#8d5a3b", "#5f3b26", "#3f2719",
+  "#9aa7b8", "#8fd3a8", "#7fb5f0", "#b79bea", "#f2a0b9", "#f4d35e",
+];
+
+export const GENRES = ["Social", "Obby", "Survival", "Tycoon", "Racing", "Battle", "Puzzle", "Simulator"];
+
+export const DEVICES = { computer: "Computer", phone: "Phone", tablet: "Tablet", console: "Console" };
+
+export const CHART_SECTIONS = {
+  "top-trending": "Top Trending",
+  "up-and-coming": "Up-and-Coming",
+  "top-rated": "Top Rated",
+  "most-visited": "Most Visited",
+  "most-favorited": "Most Favorited",
+};
+
+export const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
+
+export const compact = (n) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+export const commas = (n) => Number(n).toLocaleString("en-US");
+export const shortDate = (d) => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });

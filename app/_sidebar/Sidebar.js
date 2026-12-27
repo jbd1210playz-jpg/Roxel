@@ -1,6 +1,10 @@
+import { auth } from "@/auth";
 import SidebarItem from "./SidebarItem";
 
-export default function Sidebar() {
+export default async function Sidebar() {
+  const user = (await auth())?.userData;
+  const mine = (page) => (user ? `/users/${user.id}/${page}` : "/login");
+
   return (
     <div className="w-[175px] h-[calc(100vh-42px)] bg-[#191b1d]">
       <div className="w-full border-b border-gray-600 flex items-center p-2 font-medium">
@@ -8,7 +12,7 @@ export default function Sidebar() {
           className="placeholder-spritesheet rounded-full placeholder-avatar w-6 h-6 mr-2"
           style={{ backgroundSize: '24px', backgroundPosition: '0 48px' }}
         />
-        ollie
+        <span className="truncate">{user?.username ?? "Guest"}</span>
       </div>
 
       <div className="flex flex-col mt-2">
@@ -17,7 +21,7 @@ export default function Sidebar() {
             <div className="icon-spritesheet icon-nav-home mr-2" />
             Home
           </SidebarItem>
-          <SidebarItem href="/users/2/profile">
+          <SidebarItem href={mine("profile")}>
             <div className="icon-spritesheet icon-nav-profile mr-2" />
             Profile
           </SidebarItem>
@@ -33,7 +37,7 @@ export default function Sidebar() {
             <div className="icon-spritesheet icon-nav-avatar mr-2" />
             Avatar
           </SidebarItem>
-          <SidebarItem href="/users/1/inventory">
+          <SidebarItem href={mine("inventory")}>
             <div className="icon-spritesheet icon-nav-inventory mr-2" />
             Inventory
           </SidebarItem>
@@ -49,7 +53,7 @@ export default function Sidebar() {
             <div className="icon-spritesheet icon-nav-blog mr-2" />
             Blog
           </SidebarItem>
-          <SidebarItem href="https://store.roblox.com">
+          <SidebarItem href="/catalog">
             <div className="icon-spritesheet icon-nav-store mr-2" />
             Official Store
           </SidebarItem>

@@ -14,7 +14,8 @@ export default async function Header() {
         <div className="flex items-center ml-2">
           <Link href="/home" className="flex items-center">
             <Image
-              src="/roblox-logo-dark.svg"
+              src="/roxel-logo-dark.svg"
+              alt="Roxel"
               width={118}
               height={30}
             />
@@ -23,8 +24,8 @@ export default async function Header() {
         <div className="pl-3 flex">
           <NavItem href="/chart">Charts</NavItem>
           <NavItem href="/catalog">Marketplace</NavItem>
-          <NavItem href="/404">Create</NavItem>
-          <NavItem href="/upgrades/robux">Robux</NavItem>
+          <NavItem href="/create">Create</NavItem>
+          <NavItem href="/upgrades/robux">Rox</NavItem>
         </div>
 
         <div className="ml-5 flex items-center">
