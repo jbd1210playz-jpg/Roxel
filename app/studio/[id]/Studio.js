@@ -1,16 +1,15 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Player from "@/app/play/[id]/Player";
 import { savePlace } from "@/app/lib/roxel-actions";
-import { CLASSES, SERVICES, TOOLBOX, emptyPlace, isPart, isScript, make, newId, propsOf } from "@/app/_roxel/studio/tree";
+import Ribbon from "./Ribbon";
+import ObjectIcon from "./icons";
+import { CLASSES, TOOLBOX, emptyPlace, isPart, isScript, make, newId, propsOf } from "@/app/_roxel/studio/tree";
 
 const Viewport = dynamic(() => import("./Viewport"), { ssr: false });
 const TOOLS = [["select", "Select", "1"], ["move", "Move", "2"], ["scale", "Scale", "3"], ["rotate", "Rotate", "4"]];
-const SERVICE_ICONS = { Workspace: ["◍", "#7ee0a3"], Players: ["☻", "#f2b866"], Lighting: ["☀", "#ffe08a"], ReplicatedFirst: ["▦", "#f2866f"], ReplicatedStorage: ["▦", "#8ab4f8"], ServerScriptService: ["≣", "#8ab4f8"], ServerStorage: ["▦", "#c0c4cc"], StarterGui: ["▭", "#8ae0e0"], StarterPack: ["✚", "#f2b866"], StarterPlayer: ["☻", "#8ab4f8"], SoundService: ["♪", "#d59cf2"] };
 
 const find = (nodes, id) => { for (const n of nodes) { if (n.id === id) return n; const f = find(n.children, id); if (f) return f; } return null; };
 const parentOf = (nodes, id, up = null) => { for (const n of nodes) { if (n.id === id) return up; const f = parentOf(n.children, id, n); if (f) return f; } return null; };
@@ -31,6 +30,8 @@ export default function Studio({ experience, saved, look }) {
   const [isPublic, setPublic] = useState(experience.isPublic);
   const [open, setOpen] = useState(() => new Set(["Workspace", "ServerScriptService"]));
   const [menu, setMenu] = useState(null);
+  const [panels, setPanels] = useState({ toolbox: true, explorer: true, properties: true, output: true, grid: true });
+  const [seek, setSeek] = useState(""), [copied, setCopied] = useState(false);
   const node = useMemo(() => find(place.services, selected), [place, selected]);
   const script = tab && find(place.services, tab);
 
@@ -49,6 +50,10 @@ export default function Studio({ experience, saved, look }) {
   const drop = (name) => { const [into, thing] = TOOLBOX[name](); add(into, thing); setMenu(null); };
   const remove = (id) => { const n = find(place.services, id); if (!n || n.service) return; commit((s) => edit(s, id, () => null)); setSelected(null); setTabs((t) => t.filter((x) => x !== id)); if (tab === id) setTab(null); };
   const duplicate = () => { if (!node || node.service) return; const c = copy(node); add(parentOf(place.services, node.id).id, c); };
+  const keep = () => { if (node && !node.service) { clip.current = node; setCopied(true); } };
+  const cut = () => { if (node && !node.service) { keep(); remove(node.id); } };
+  const group = () => { if (!node || node.service) return; const model = { ...make("Model"), children: [node] }; commit((s) => edit(s, node.id, () => model)); setOpen((o) => new Set(o).add(model.id)); setSelected(model.id); };
+  const ungroup = () => { if (!node || !["Model", "Folder"].includes(node.class)) return; const up = parentOf(place.services, node.id); commit((s) => edit(s, up.id, (n) => ({ ...n, children: n.children.flatMap((c) => (c.id === node.id ? c.children : [c])) }))); setSelected(node.children[0]?.id ?? null); };
   const paste = () => { if (clip.current) add(node?.service || (node && !isPart(node)) ? node.id : "Workspace", copy(clip.current)); };
 
   const save = async (publish = false) => {
@@ -66,73 +71,91 @@ export default function Studio({ experience, saved, look }) {
     if (cmd && e.key === "s") { e.preventDefault(); save(); return; }
     if (e.key === "F5") { e.preventDefault(); playing ? setPlaying(null) : play(); return; }
     if (playing || typing) return;
-    if (cmd && e.key === "z") { e.preventDefault(); e.shiftKey ? step(future, past) : step(past, future); } else if (cmd && e.key === "y") { e.preventDefault(); step(future, past); } else if (cmd && e.key === "d") { e.preventDefault(); duplicate(); } else if (cmd && e.key === "c") { if (node && !node.service) clip.current = node; } else if (cmd && e.key === "v") paste();
+    if (cmd && e.key === "z") { e.preventDefault(); e.shiftKey ? step(future, past) : step(past, future); } else if (cmd && e.key === "y") { e.preventDefault(); step(future, past); } else if (cmd && e.key === "d") { e.preventDefault(); duplicate(); } else if (cmd && e.key === "c") { keep(); } else if (cmd && e.key === "x") cut(); else if (cmd && e.key === "v") paste(); else if (cmd && e.key === "g") { e.preventDefault(); group(); } else if (cmd && e.key === "u") { e.preventDefault(); ungroup(); }
     else if (e.key === "Delete" || e.key === "Backspace") { if (node) remove(node.id); } else if (e.key === "f" && node) spot.current?.focus(node.id); else { const t = TOOLS.find(([, , k]) => k === e.key); if (t && !cmd) setTool(t[0]); }
   };
   useEffect(() => { const on = (e) => keys.current(e); window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on); }, []);
   useEffect(() => { if (status !== "Unsaved changes") return; const warn = (e) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [status]);
 
-  const top = "px-3 py-1.5 rounded text-sm font-medium hover:bg-[#33363d] disabled:opacity-40", on = "bg-[#3a4152] text-white";
   const Item = ({ onClick, children }) => <button type="button" onClick={onClick} className="block w-full text-left px-3 py-1.5 text-sm hover:bg-[#3a4152]">{children}</button>;
 
   return (
     <div className="fixed inset-0 z-[55] bg-[#1b1c20] flex flex-col text-[14px]" onClick={() => setMenu(null)}>
-      <div className="h-11 shrink-0 bg-[#25272c] border-b border-black flex items-center gap-1 px-3 overflow-x-auto">
-        <Link href="/create" aria-label="Back to Creations" className="mr-2 shrink-0"><Image src="/roxel-logo-dark.svg" width={84} height={16} alt="Roxel" /></Link>
-        <span className="text-gray-400 mr-3 truncate max-w-[180px]">{experience.name}</span>
-        {playing ? <button type="button" className={`${top} bg-red-600 hover:bg-red-500`} onClick={() => setPlaying(null)}>■ Stop</button> : <button type="button" className={`${top} bg-emerald-600 hover:bg-emerald-500`} onClick={play}>▶ Play</button>}
-        <span className="w-px h-6 bg-[#3a3d45] mx-2" />
-        {TOOLS.map(([key, name, k]) => <button key={key} type="button" title={`${name} (${k})`} aria-pressed={tool === key} disabled={Boolean(playing)} className={`${top} ${tool === key ? on : ""}`} onClick={() => setTool(key)}>{name}</button>)}
-        <label className="flex items-center gap-1 text-xs text-gray-300 ml-2">Snap<select value={snap} onChange={(e) => setSnap(Number(e.target.value))} className="bg-[#1b1c20] rounded px-1 py-1">{[0, 0.25, 0.5, 1, 2, 4].map((v) => <option key={v} value={v}>{v || "Off"}</option>)}</select></label>
-        <span className="w-px h-6 bg-[#3a3d45] mx-2" />
-        {["Block", "Ball", "Cylinder", "Wedge"].map((s) => <button key={s} type="button" disabled={Boolean(playing)} className={top} onClick={() => insert("Part", { Shape: s, ...(s === "Ball" ? { Size: [4, 4, 4] } : s === "Wedge" ? { Size: [4, 4, 8] } : s === "Cylinder" ? { Size: [2, 4, 4] } : { Size: [4, 4, 4] }) })}>{s}</button>)}
-        <button type="button" disabled={Boolean(playing)} className={top} onClick={(e) => { e.stopPropagation(); setMenu(menu ? null : { kind: "tools", x: e.currentTarget.getBoundingClientRect().left, y: 44 }); }}>Toolbox ▾</button>
-        <span className="ml-auto text-xs text-gray-400 px-2 whitespace-nowrap" role="status">{status}</span>
-        <button type="button" className={top} onClick={() => step(past, future)} aria-label="Undo">↶</button><button type="button" className={top} onClick={() => step(future, past)} aria-label="Redo">↷</button>
-        <button type="button" className={top} onClick={() => save()}>Save</button>
-        <button type="button" className={`${top} bg-blue-600 hover:bg-blue-500`} onClick={() => save(true)}>{isPublic ? "Update game" : "Publish"}</button>
-      </div>
+      <Ribbon name={experience.name} status={status} isPublic={isPublic} playing={playing} tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} node={node} clip={copied} panels={panels} setPanels={setPanels}
+        do={{ paste, copy: keep, cut, duplicate, remove: () => node && remove(node.id), group, ungroup, insert, play, stop: () => setPlaying(null), save: () => save(), publish: () => save(true), undo: () => step(past, future), redo: () => step(future, past), set: (p) => change(node.id, p), focus: () => spot.current?.focus(node.id), clear: () => setLog([]) }} />
 
       <div className="flex-1 min-h-0 flex">
+        {panels.toolbox && !playing && <Toolbox onPick={drop} onClose={() => setPanels({ ...panels, toolbox: false })} />}
         <div className="flex-1 min-w-0 flex flex-col">
           <div className="h-8 shrink-0 bg-[#1f2025] flex text-xs overflow-x-auto" role="tablist">
             <button type="button" role="tab" aria-selected={!tab} className={`px-4 ${!tab ? "bg-[#2b2e34]" : "text-gray-400"}`} onClick={() => setTab(null)}>{playing ? "Playing" : experience.name}</button>
             {tabs.map((id) => { const n = find(place.services, id); return n && <span key={id} className={`flex items-center ${tab === id ? "bg-[#2b2e34]" : "text-gray-400"}`}><button type="button" role="tab" aria-selected={tab === id} className="pl-4 pr-1 h-full" onClick={() => setTab(id)}>{n.name}</button><button type="button" aria-label={`Close ${n.name}`} className="px-2 h-full" onClick={() => { setTabs(tabs.filter((t) => t !== id)); if (tab === id) setTab(null); }}>✕</button></span>; })}
           </div>
           <div className="flex-1 relative min-h-0">
-            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside onLog={addLog} /> : <Viewport place={place} selected={selected} tool={tool} snap={snap} spot={spot} onChange={change} onSelect={(id) => { setSelected(id); if (id) show(id); }} />}
+            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside onLog={addLog} /> : <Viewport place={place} selected={selected} tool={tool} snap={snap} grid={panels.grid} spot={spot} onChange={change} onSelect={(id) => { setSelected(id); if (id) show(id); }} />}
             {script && <Editor key={script.id} source={script.props.Source} onChange={(Source) => change(script.id, { Source })} />}
           </div>
-          <div className="h-36 shrink-0 border-t border-black bg-[#17181b] flex flex-col">
-            <div className="px-3 py-1 text-xs font-bold text-gray-400 flex">Output<button type="button" className="ml-auto font-normal hover:text-white" onClick={() => setLog([])}>Clear</button></div>
+          {panels.output && <div className="h-36 shrink-0 border-t border-black bg-[#17181b] flex flex-col">
+            <Bar name="Output" onClose={() => setPanels({ ...panels, output: false })}><button type="button" className="font-normal hover:text-white" onClick={() => setLog([])}>Clear</button></Bar>
             <div className="flex-1 overflow-y-auto px-3 pb-2 font-mono text-xs flex flex-col-reverse"><div>{log.map((l) => <div key={l.id} className={`whitespace-pre-wrap break-words ${{ error: "text-red-400", warn: "text-yellow-400" }[l.kind] ?? "text-gray-200"}`}>{l.text}{l.n > 1 && <span className="text-gray-500"> (x{l.n})</span>}</div>)}{!log.length && <div className="text-gray-500">Press Play to test. print() shows up here.</div>}</div></div>
-          </div>
+          </div>}
         </div>
 
-        <div className="w-[300px] shrink-0 border-l border-black bg-[#25272c] flex flex-col">
-          <div className="px-3 py-1.5 text-xs font-bold text-gray-400 border-b border-black">Explorer</div>
-          <div className="flex-1 min-h-0 overflow-y-auto py-1" role="tree" aria-label="Explorer">
-            {place.services.map((s) => <Branch key={s.id} node={s} depth={0} open={open} setOpen={setOpen} selected={selected} onSelect={setSelected} onOpen={(n) => (isScript(n) ? openScript(n.id) : spot.current?.focus(n.id))}
+        {(panels.explorer || panels.properties) && <div className="w-[300px] shrink-0 border-l border-black bg-[#25272c] flex flex-col">
+          {panels.explorer && <>
+          <Bar name="Explorer" onClose={() => setPanels({ ...panels, explorer: false })} />
+          <input value={seek} onChange={(e) => setSeek(e.target.value)} placeholder="Search objects" aria-label="Search objects" className={`${cell} !w-auto m-2 !py-1`} />
+          <div className="flex-1 min-h-0 overflow-y-auto pb-1" role="tree" aria-label="Explorer">
+            {seek.trim() ? <Found nodes={place.services} text={seek.trim().toLowerCase()} selected={selected} onSelect={(id) => { setSelected(id); show(id); }} /> :
+            place.services.map((s) => <Branch key={s.id} node={s} depth={0} open={open} setOpen={setOpen} selected={selected} onSelect={setSelected} onOpen={(n) => (isScript(n) ? openScript(n.id) : spot.current?.focus(n.id))}
               onAdd={(n, e) => { e.stopPropagation(); setSelected(n.id); setMenu({ kind: "add", into: n.id, x: Math.min(window.innerWidth - 210, e.clientX), y: Math.min(window.innerHeight - 380, e.clientY) }); }}
               onDrop={(id, into) => { const n = find(place.services, id); if (!n || n.service || id === into || find(n.children, into)) return; commit((all) => edit(edit(all, id, () => null), into, (t) => ({ ...t, children: [...t.children, n] }))); }} />)}
           </div>
-          <div className="px-3 py-1.5 text-xs font-bold text-gray-400 border-y border-black flex">Properties{node && <span className="ml-2 font-normal truncate">{node.class} “{node.name}”</span>}{node && !node.service && <button type="button" className="ml-auto text-red-400 font-normal" onClick={() => remove(node.id)}>Delete</button>}</div>
-          <div className="h-[42%] overflow-y-auto">{node ? <Properties key={node.id} node={node} onName={(name) => commit((s) => edit(s, node.id, (n) => ({ ...n, name: name || n.class })))} onChange={(p) => change(node.id, p)} /> : <div className="p-4 text-gray-500 text-xs">Select something to see its properties.</div>}</div>
-        </div>
+          </>}
+          {panels.properties && <>
+          <Bar name={`Properties${node ? ` - ${node.class} "${node.name}"` : ""}`} onClose={() => setPanels({ ...panels, properties: false })} />
+          <div className={`${panels.explorer ? "h-[45%]" : "flex-1"} overflow-y-auto`}>{node ? <Properties key={node.id} node={node} onName={(name) => commit((s) => edit(s, node.id, (n) => ({ ...n, name: name || n.class })))} onChange={(p) => change(node.id, p)} /> : <div className="p-4 text-gray-500 text-xs">Select something to see its properties.</div>}</div>
+          </>}
+        </div>}
       </div>
+      <div className="h-6 shrink-0 bg-[#1f2025] border-t border-black flex items-center gap-5 px-3 text-[11px] text-gray-400"><span>{playing ? "Testing. Press F5 to stop." : node ? `Selected: ${node.name}` : "Nothing selected"}</span><span className="ml-auto">Drag to turn · right drag to pan · wheel to zoom · F to focus</span></div>
 
       {menu && (
-        <div className="fixed z-[70] w-[200px] max-h-[370px] overflow-y-auto bg-[#2b2e34] border border-black rounded-lg py-1 shadow-xl" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
-          {menu.kind === "tools" ? Object.keys(TOOLBOX).map((name) => <Item key={name} onClick={() => drop(name)}>{name}</Item>) : Object.keys(CLASSES).map((cls) => <Item key={cls} onClick={() => { const [x, y, z] = spot.current?.at() ?? [0, 0, 0]; add(menu.into, make(cls, isPart({ class: cls }) ? { Position: [x, Math.max(0, y) + 3, z] } : {})); setMenu(null); }}><span className="inline-block w-5" style={{ color: CLASSES[cls].color }}>{CLASSES[cls].icon}</span>{cls}</Item>)}
+        <div className="fixed z-[70] insert-menu w-[200px] max-h-[370px] overflow-y-auto bg-[#2b2e34] border border-black rounded-lg py-1 shadow-xl" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+          {Object.keys(CLASSES).map((cls) => <Item key={cls} onClick={() => { const [x, y, z] = spot.current?.at() ?? [0, 0, 0]; add(menu.into, make(cls, isPart({ class: cls }) ? { Position: [x, Math.max(0, y) + 3, z] } : {})); setMenu(null); }}><span className="inline-block w-6"><ObjectIcon cls={cls} /></span>{cls}</Item>)}
         </div>
       )}
-      <div className="md:hidden absolute inset-0 top-11 bg-[#1b1c20] flex items-center justify-center p-8 text-center">Roxel Studio needs a bigger screen. Open it on a computer or tablet.</div>
+      <div className="md:hidden absolute inset-0 z-20 bg-[#1b1c20] flex items-center justify-center p-8 text-center"><div>Roxel Studio needs a bigger screen. Open it on a computer or tablet.<br /><a href="/create" className="underline">Back to Creations</a></div></div>
     </div>
   );
 }
 
+const Bar = ({ name, onClose, children }) => <div className="h-6 shrink-0 px-3 flex items-center gap-3 text-xs font-bold text-gray-300 bg-[#33363d] border-y border-black"><span className="flex-1 truncate">{name}</span>{children}<button type="button" aria-label={`Close ${name.split(" ")[0]}`} onClick={onClose} className="text-gray-400 hover:text-white">✕</button></div>;
+
+function Toolbox({ onPick, onClose }) {
+  const [text, setText] = useState("");
+  const names = Object.keys(TOOLBOX).filter((n) => n.toLowerCase().includes(text.trim().toLowerCase()));
+  const top = (n) => { const thing = TOOLBOX[n]()[1]; return { cls: thing.class, color: thing.props.Color }; };
+  return (
+    <aside aria-label="Toolbox" className="w-[220px] shrink-0 border-r border-black bg-[#25272c] flex flex-col max-lg:hidden">
+      <Bar name="Toolbox" onClose={onClose} />
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search models" aria-label="Search models" className={`${cell} !w-auto m-2 !py-1`} />
+      <div className="overflow-y-auto grid grid-cols-2 gap-2 px-2 pb-2">
+        {names.map((n) => { const t = top(n); return <button key={n} type="button" onClick={() => onPick(n)} className="rounded bg-[#1b1c20] hover:bg-[#33363d] p-1.5 text-[11px] text-center"><span className="h-16 rounded flex items-center justify-center text-3xl mb-1" style={{ backgroundColor: `${t.color ?? "#5a6b8a"}33` }}><span className="scale-[2.2] leading-none flex"><ObjectIcon cls={t.cls} /></span></span><span>{n}</span></button>; })}
+        {!names.length && <p className="col-span-2 text-xs text-gray-500">No matches.</p>}
+      </div>
+    </aside>
+  );
+}
+
+function Found({ nodes, text, selected, onSelect }) {
+  const all = []; const walk = (n) => { if (n.name.toLowerCase().includes(text) || n.class.toLowerCase().includes(text)) all.push(n); n.children.forEach(walk); }; nodes.forEach(walk);
+  if (!all.length) return <p className="px-3 text-xs text-gray-500">No matches.</p>;
+  return all.slice(0, 200).map((n) => <button key={n.id} type="button" role="treeitem" aria-selected={selected === n.id} onClick={() => onSelect(n.id)} className={`w-full flex items-center h-6 px-3 text-[13px] text-left ${selected === n.id ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`}><span className="w-6"><ObjectIcon cls={n.class} service={n.service} /></span><span className="truncate">{n.name}</span></button>);
+}
+
 function Branch({ node, depth, open, setOpen, selected, onSelect, onOpen, onAdd, onDrop }) {
-  const isOpen = open.has(node.id), [icon, color] = node.service ? SERVICE_ICONS[node.class] : [CLASSES[node.class].icon, CLASSES[node.class].color];
+  const isOpen = open.has(node.id);
   const row = useRef(null);
   useEffect(() => { if (selected === node.id) row.current?.scrollIntoView({ block: "nearest" }); }, [selected, node.id]);
   const toggle = () => { const next = new Set(open); isOpen ? next.delete(node.id) : next.add(node.id); setOpen(next); };
@@ -141,7 +164,7 @@ function Branch({ node, depth, open, setOpen, selected, onSelect, onOpen, onAdd,
       <div ref={row} draggable={!node.service} onDragStart={(e) => e.dataTransfer.setData("text/plain", node.id)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(e.dataTransfer.getData("text/plain"), node.id); }}
         className={`group flex items-center h-6 pr-2 cursor-default ${selected === node.id ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`} style={{ paddingLeft: 6 + depth * 14 }} onClick={() => onSelect(node.id)} onDoubleClick={() => onOpen(node)}>
         <button type="button" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"} className={`w-4 text-[10px] text-gray-400 ${node.children.length ? "" : "invisible"}`} onClick={(e) => { e.stopPropagation(); toggle(); }}>{isOpen ? "▼" : "▶"}</button>
-        <span className="w-5 text-center" style={{ color }}>{icon}</span><span className="truncate flex-1 text-[13px]">{node.name}</span>
+        <span className="w-5 text-center"><ObjectIcon cls={node.class} service={node.service} /></span><span className="truncate flex-1 text-[13px]">{node.name}</span>
         <button type="button" aria-label={`Add to ${node.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-1 text-gray-300 hover:text-white" onClick={(e) => onAdd(node, e)}>＋</button>
       </div>
       {isOpen && node.children.map((c) => <Branch key={c.id} node={c} depth={depth + 1} {...{ open, setOpen, selected, onSelect, onOpen, onAdd, onDrop }} />)}
@@ -161,7 +184,9 @@ function TextCell({ value, onCommit, label }) {
   useEffect(() => setText(value), [value]);
   return <input className={cell} aria-label={label} value={text} maxLength={label === "Name" ? 60 : 2000} onChange={(e) => setText(e.target.value)} onBlur={() => text !== value && onCommit(text)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />;
 }
+const CATEGORY = { Color: "Appearance", Material: "Appearance", Transparency: "Appearance", Shape: "Appearance", Brightness: "Appearance", Ambient: "Appearance", FogColor: "Appearance", FogEnd: "Appearance", ClockTime: "Appearance", BackgroundColor3: "Appearance", BackgroundTransparency: "Appearance", CornerRadius: "Appearance", TextColor3: "Appearance", TextSize: "Appearance", Visible: "Appearance", Range: "Appearance", Position: "Transform", Size: "Transform", Orientation: "Transform", AnchorPoint: "Transform", Anchored: "Behavior", CanCollide: "Behavior", Enabled: "Behavior", Gravity: "Behavior", RespawnTime: "Behavior", CharacterWalkSpeed: "Behavior", CharacterJumpPower: "Behavior", MaxActivationDistance: "Behavior" };
 function Properties({ node, onName, onChange }) {
+  const [text, setText] = useState(""), [shut, setShut] = useState(() => new Set());
   const field = (key, [type, , options]) => {
     const v = node.props[key], put = (x) => onChange({ [key]: x });
     if (type === "source") return null;
@@ -173,7 +198,15 @@ function Properties({ node, onName, onChange }) {
     else input = type === "number" ? <NumberCell label={key} value={v} onCommit={put} /> : <TextCell label={key} value={v} onCommit={put} />;
     return <Row key={key} name={key}>{input}</Row>;
   };
-  return <div><Row name="Name">{node.service ? node.name : <TextCell label="Name" value={node.name} onCommit={onName} />}</Row>{Object.entries(propsOf(node)).map(([k, s]) => field(k, s))}</div>;
+  const all = Object.entries(propsOf(node)).filter(([k]) => k.toLowerCase().includes(text.trim().toLowerCase())), groups = {};
+  for (const [k, spec] of all) (groups[CATEGORY[k] ?? "Data"] ??= []).push([k, spec]);
+  const head = (name, body) => <div key={name}><button type="button" aria-expanded={!shut.has(name)} onClick={() => setShut((o) => { const n = new Set(o); if (!n.delete(name)) n.add(name); return n; })} className="w-full text-left px-3 h-6 bg-[#2b2e34] text-xs font-bold"><span className="inline-block w-4 text-[9px] text-gray-400">{shut.has(name) ? "▶" : "▼"}</span>{name}</button>{!shut.has(name) && body}</div>;
+  return (
+    <div>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search properties" aria-label="Search properties" className={`${cell} !w-[calc(100%-16px)] m-2 !py-1`} />
+      {["Appearance", "Data", "Transform", "Behavior"].map((name) => (groups[name] || name === "Data") && head(name, <>{name === "Data" && <><Row name="ClassName"><span className="text-xs text-gray-400">{node.class}</span></Row><Row name="Name">{node.service ? <span className="text-xs">{node.name}</span> : <TextCell label="Name" value={node.name} onCommit={onName} />}</Row></>}{(groups[name] ?? []).map(([k, spec]) => field(k, spec))}</>))}
+    </div>
+  );
 }
 const Row = ({ name, children }) => <div className="grid grid-cols-[108px_1fr] items-center gap-2 px-3 py-1 border-b border-[#1f2025]"><span className="text-xs text-gray-300 truncate" title={name}>{name}</span><div>{children}</div></div>;
 

@@ -10,7 +10,7 @@ import { isPart } from "@/app/_roxel/studio/tree";
 
 const DEG = 180 / Math.PI, tidy = (v) => Math.round(v * 1000) / 1000;
 
-export default function Viewport({ place, selected, tool, snap, onSelect, onChange, spot }) {
+export default function Viewport({ place, selected, tool, snap, grid = true, onSelect, onChange, spot }) {
   const holder = useRef(null), view = useRef(null);
   const live = useRef({}); live.current = { onSelect, onChange, tool, snap };
 
@@ -46,7 +46,7 @@ export default function Viewport({ place, selected, tool, snap, onSelect, onChan
     const watch = new ResizeObserver(size); watch.observe(el); size();
     const tick = () => { frame = requestAnimationFrame(tick); if (dirty <= 0) return; dirty--; if (outline.visible) outline.update(); renderer.render(scene, camera); };
     tick();
-    view.current = { scene, camera, orbit, gizmo, meshes, outline, hemi, sun, draw };
+    view.current = { grid, scene, camera, orbit, gizmo, meshes, outline, hemi, sun, draw };
     return () => { cancelAnimationFrame(frame); watch.disconnect(); gizmo.dispose(); orbit.dispose(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); view.current = null; };
   }, []);
 
@@ -73,6 +73,8 @@ export default function Viewport({ place, selected, tool, snap, onSelect, onChan
     if (m && tool !== "select") { v.gizmo.attach(m); v.gizmo.setMode({ move: "translate", scale: "scale", rotate: "rotate" }[tool]); v.gizmo.setSpace(tool === "move" ? "world" : "local"); v.gizmo.setTranslationSnap(snap || null); v.gizmo.setRotationSnap(snap ? Math.PI / 12 : null); v.gizmo.setScaleSnap(null); } else v.gizmo.detach();
     v.draw();
   }, [selected, tool, snap, place]);
+
+  useEffect(() => { const v = view.current; v.grid.visible = grid; v.draw(); }, [grid]);
 
   // Where new parts go: in front of the camera's focus. focus() jumps to something.
   useEffect(() => {
