@@ -2,8 +2,8 @@
 <resources>
     <style name="Roxel" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:colorPrimaryDark">#191b1d</item>
-        <item name="android:navigationBarColor">#191b1d</item>
-        <item name="android:statusBarColor">#191b1d</item>
+        <item name="android:colorPrimaryDark">#121215</item>
+        <item name="android:navigationBarColor">#121215</item>
+        <item name="android:statusBarColor">#121215</item>
     </style>
 </resources>

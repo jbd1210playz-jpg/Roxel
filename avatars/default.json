@@ -1,0 +1,14 @@
+{
+  "avatars": [
+    {
+      "id": "default",
+      "name": "Default",
+      "colors": "#e8b48c",
+      "wear": [
+        { "type": "face", "style": "smile", "color": "#1b1d21", "color2": "#e2574c" },
+        { "type": "shirt", "style": "tee", "color": "#e9ebee", "color2": "#cfd3d8" },
+        { "type": "pants", "style": "jeans", "color": "#3a5f95", "color2": "#28456f" }
+      ]
+    }
+  ]
+}

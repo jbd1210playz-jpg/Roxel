@@ -141,8 +141,8 @@ export default function GameMenu({ tab, onTab, onLeave, onRespawn, onResume, can
           {tab === "people" && <People {...rest} />}{tab === "settings" && <Settings {...rest} />}{tab === "gallery" && <Gallery {...rest} name={rest.experience.name} />}{tab === "report" && <Report {...rest} />}{tab === "help" && <Help genre={rest.experience.place ? null : rest.experience.genre} />}
         </div>
         <div className="grid grid-cols-3 gap-2 pt-2 shrink-0">
-          <button type="button" onClick={onLeave} className={`${foot} bg-[#111214]`}><span className={key}>L</span>Leave</button>
-          <button type="button" disabled={!canRespawn} onClick={onRespawn} className={`${foot} bg-[#111214] disabled:text-gray-600`}><span className={key}>R</span>Respawn</button>
+          <button type="button" onClick={onLeave} className={`${foot} bg-[#2a2c35]`}><span className={key}>L</span>Leave</button>
+          <button type="button" disabled={!canRespawn} onClick={onRespawn} className={`${foot} bg-[#2a2c35] disabled:text-gray-600`}><span className={key}>R</span>Respawn</button>
           <button type="button" autoFocus onClick={onResume} className={`${foot} bg-[#1a3cc4] border-[3px] border-white`}><span className={key}>ESC</span>Resume</button>
         </div>
       </div>

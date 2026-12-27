@@ -40,13 +40,13 @@ export function accentStyle(value) {
 // The colors of a profile, all made from the one color its owner picked. Lightness is fixed so white text stays readable.
 export function profilePalette(value) {
   const hex = ACCENTS[value] ?? (value && isAccent(value) ? value : "");
-  if (!hex) return { page: "", vars: { "--pf-panel": "#2b2d30", "--pf-strong": "#43464a", "--pf-line": "#4b4f54", "--pf-hero": "radial-gradient(90% 90% at 50% 20%,#3a3d41,#232527)", "--pf-face": "#33363a" } };
+  if (!hex) return { page: "", vars: { "--pf-head": "#191a1f", "--pf-panel": "#272930", "--pf-strong": "#363a46", "--pf-line": "#32353f", "--pf-hero": "radial-gradient(90% 80% at 50% 18%,#363a46,#272930 58%,#191a1f)", "--pf-face": "#272930" } };
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
   const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   const s = Math.min(0.6, d ? d / (1 - Math.abs(2 * l - 1)) : 0) * 100;
   const tone = (light) => `hsl(${Math.round(h * 60)} ${Math.round(s)}% ${light}%)`;
-  return { page: tone(9), vars: { "--pf-panel": tone(17.5), "--pf-strong": tone(25), "--pf-line": tone(29), "--pf-hero": `radial-gradient(90% 90% at 50% 20%,${tone(23)},${tone(13)})`, "--pf-face": tone(17.5) } };
+  return { page: tone(9), vars: { "--pf-head": tone(13), "--pf-panel": tone(17.5), "--pf-strong": tone(25), "--pf-line": tone(29), "--pf-hero": `radial-gradient(90% 90% at 50% 20%,${tone(23)},${tone(13)})`, "--pf-face": tone(17.5) } };
 }
 
 export const EMBLEM_SHAPES = ["shield", "circle", "square", "hexagon", "diamond", "banner"];

@@ -10,14 +10,14 @@ struct RoxelApp: App {
     var body: some Scene {
         WindowGroup {
             ZStack {
-                Color(red: 0.098, green: 0.106, blue: 0.114).ignoresSafeArea()
+                Color(red: 0.071, green: 0.071, blue: 0.082).ignoresSafeArea()
                 SiteView(state: state).ignoresSafeArea()
                 if state.offline {
                     VStack(spacing: 14) {
                         Text("Can't reach Roxel").font(.title2.bold())
                         Text("Check your internet and try again.")
                         Button("Try again") { state.offline = false; state.web?.load(URLRequest(url: home)) }.buttonStyle(.borderedProminent)
-                    }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(red: 0.098, green: 0.106, blue: 0.114))
+                    }.foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(red: 0.071, green: 0.071, blue: 0.082))
                 }
             }
             .statusBarHidden(state.playing)

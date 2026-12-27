@@ -21,14 +21,14 @@ export default async function ItemPage({ params }) {
   const worn = me?.worn ?? [];
 
   return (
-    <div className="max-w-5xl mx-auto px-4 pt-5">
+    <div className="max-w-[970px] mx-auto px-4 pt-6">
       <div className="text-sm text-gray-400 mb-3">
         <Link href="/catalog">Marketplace</Link> › {ITEM_TYPES[item.type] ? <Link href={`/catalog?type=${item.type}`}>{ITEM_TYPES[item.type].label}</Link> : typeName(item.type)}
       </div>
-      <div className="grid md:grid-cols-2 gap-8">
+      <div className="grid md:grid-cols-[minmax(260px,420px)_minmax(0,1fr)] gap-6">
         <ItemPreview item={item} skin={me?.skin_color} worn={worn} />
         <div>
-          <h1 className="text-3xl font-black break-words">{item.name}</h1>
+          <h1 className="!text-[32px] !leading-[1.3] !font-extrabold break-words">{item.name}</h1>
           <div className="text-gray-400 mt-1">
             By <Link href={`/users/${item.creator_id}/profile`} className="text-white">{item.creator_name}</Link>
             {item.creator_verified && <span className="icon-verified-small ml-1" title="Verified" />}
@@ -37,7 +37,7 @@ export default async function ItemPage({ params }) {
           <div className="mt-4">
             <BuyPanel item={item} owned={item.owned} equipped={worn.some((w) => w.id === item.id)} balance={me ? me.robux : null} />
           </div>
-          <dl className="grid grid-cols-[110px_1fr] gap-y-3 mt-6 text-gray-200">
+          <dl className="grid grid-cols-[110px_1fr] lg:grid-cols-[150px_1fr] gap-y-3 mt-6 text-gray-200">
             <dt className="text-gray-400 font-medium">Type</dt><dd>{typeName(item.type)}</dd>
             {item.limited && <><dt className="text-gray-400 font-medium">Limited</dt><dd>{commas(item.limited - item.minted)} of {commas(item.limited)} copies left. People can trade it.</dd></>}
             <dt className="text-gray-400 font-medium">Sales</dt><dd>{commas(item.sales)}</dd>

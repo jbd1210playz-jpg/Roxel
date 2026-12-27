@@ -15,7 +15,7 @@ export default async function Sidebar() {
     ...(new Date().getUTCMonth() === 11 ? [["/calendar", "Christmas Calendar", "calendar"]] : []), ["/my/groups", "Communities", "communities"], ["/support", "Donate & Support", "support"],
   ];
   return (
-    <nav aria-label="Site" className="hidden md:block w-[230px] lg:w-[289px] shrink-0 h-[calc(100dvh-42px)] overflow-y-auto p-4" style={{ backgroundColor: "var(--app-page)", scrollbarWidth: "thin" }}>
+    <nav aria-label="Site" className="hidden md:block w-[230px] lg:w-[289px] shrink-0 h-[calc(100dvh-40px)] overflow-y-auto p-4" style={{ backgroundColor: "var(--app-page)", scrollbarWidth: "thin" }}>
       {me ? (
         <div className="flex items-center gap-3 mb-4">
           <Link href={mine("profile")} className="w-[60px] h-[60px] rounded-full overflow-hidden shrink-0" style={{ backgroundColor: "var(--pf-panel)" }}><Avatar view="head" skin={me.skin_color} items={me.worn} className="w-full h-full" label={me.display_name} /></Link>

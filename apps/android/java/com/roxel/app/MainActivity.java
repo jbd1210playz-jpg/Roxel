@@ -18,15 +18,15 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private static final String HOST = "roxel-ashy.vercel.app";
     private static final String SITE = "https://" + HOST;
-    private static final String OFFLINE = "<meta name=viewport content='width=device-width'><body style='background:#191b1d;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;text-align:center'>"
-        + "<h2>Can't reach Roxel</h2><p>Check your internet and try again.</p><a href='" + SITE + "/home' style='background:#059669;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none'>Try again</a>";
+    private static final String OFFLINE = "<meta name=viewport content='width=device-width'><body style='background:#121215;color:#fff;font-family:sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;height:90vh;text-align:center'>"
+        + "<h2>Can't reach Roxel</h2><p>Check your internet and try again.</p><a href='" + SITE + "/home' style='background:#335fff;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none'>Try again</a>";
     private WebView web;
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF191B1D);
+        web.setBackgroundColor(0xFF121215);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         setContentView(web);
         WebSettings s = web.getSettings();

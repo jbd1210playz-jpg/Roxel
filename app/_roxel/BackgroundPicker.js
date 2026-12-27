@@ -13,7 +13,7 @@ export function BackgroundPicker({ label, value, onChange }) {
       <div className="grid grid-cols-4 md:grid-cols-7 gap-2">
         {Object.entries({ "": { name: "Default" }, ...BACKGROUNDS }).map(([key, bg]) => (
           <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)} className={ring(value === key)}>
-            <span className="block h-12 rounded-md bg-[#232527]" style={backgroundStyle(key)} />
+            <span className="block h-12 rounded-md bg-[#121215]" style={backgroundStyle(key)} />
             <span className="block text-xs py-1">{bg.name}</span>
           </button>
         ))}

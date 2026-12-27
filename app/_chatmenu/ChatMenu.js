@@ -6,7 +6,7 @@ export default function ChatMenu() {
   const [isOpen, setIsOpen] = useState(false);
 
   return (
-    <div className="w-72 bottom-0 right-5 mr-1 bg-[#191b1d]
+    <div className="w-72 bottom-0 right-5 mr-1 bg-[#191a1f]
         absolute border-[1px] border-slate-700 border-b-0"
     >
       <div className="flex">
@@ -24,7 +24,7 @@ export default function ChatMenu() {
         </div>
       </div>
       {isOpen && (
-        <div className="bg-[#393b3d]">
+        <div className="bg-[#272930]">
           <span className="icon-spritesheet-3 icon-chat-search absolute mt-8 ml-2" />
           <input
             type="text"

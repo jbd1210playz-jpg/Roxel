@@ -30,11 +30,11 @@ export default function GameTabs({ experience }) {
       </div>
       { activeTab === 'about' && (
       <div>
-        <div className="font-bold text-2xl mt-2">Description</div>
-        <p className="text-gray-400 whitespace-pre-wrap break-words">
+        <div className="font-bold text-xl mt-6 mb-1">Description</div>
+        <p className="text-gray-300 whitespace-pre-wrap break-words">
           {experience.description || "No description."}
         </p>
-        <div className="bg-black rounded-lg w-fit py-4 px-5 font-bold mt-3">
+        <div className="section rounded-[10px] w-fit py-2 px-3.5 text-[13px] font-semibold mt-3">
           Content Maturity <span className="ml-3 text-gray-300 font-medium">N/A</span>
         </div>
 

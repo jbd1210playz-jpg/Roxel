@@ -80,7 +80,7 @@ export async function POST(request) {
 // Anyone can ask how many copies of a limited are left: /api/items?id=12
 export async function GET(request) {
   const id = toId(new URL(request.url).searchParams.get("id"));
-  const [item] = id ? await db()`SELECT id, name, price, on_sale, limited, minted FROM items WHERE id = ${id}` : [];
+  const [item] = id ? await db()`SELECT id, name, price, on_sale, limited, minted FROM items WHERE id = ${id} AND NOT removed` : [];
   if (!item) return reply(404, { error: "That item doesn't exist." });
   return reply(200, { id: item.id, name: item.name, price: item.price, onSale: item.on_sale && (!item.limited || item.minted < item.limited), quantity: item.limited, left: item.limited ? item.limited - item.minted : null });
 }

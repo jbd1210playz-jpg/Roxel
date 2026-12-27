@@ -32,9 +32,25 @@
 [data-tint] .section, [data-tint] .roxel-scroller .bg-neutral-800, [data-profile] .section, [data-profile] .bg-neutral-700 { background-color: var(--pf-panel); }
 [data-tint] .roxel-scroller .bg-neutral-900, [data-profile] .bg-neutral-900 { background-color: var(--pf-strong); }
 
-.header { background-color: var(--pf-panel); border-color: var(--pf-line); }
+.header { background-color: var(--pf-head); border-color: var(--pf-line); }
+
+/* ---- Design: headings, tabs, menus ---- */
+.roxel-scroller h1 { font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -0.015em; }
+.roxel-scroller h2 { font-weight: 700; letter-spacing: -0.01em; }
+/* A row of tabs is a plain line with the open one underlined. */
+.section:has(> .about-boxshadow) { background: transparent !important; border-radius: 0; border-bottom: 1px solid var(--pf-line); }
+.section > .about-boxshadow, .section > .hover-about-boxshadow { height: 40px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.section > .hover-about-boxshadow { color: #bcbec8; }
+.section > .hover-about-boxshadow:hover { color: #f7f7f8; }
+.side-tabs { width: 160px; flex-shrink: 0; height: fit-content; overflow: hidden; }
+.side-tabs a { display: block; padding: 9px 9px 9px 12px; font-size: 13px; font-weight: 500; color: #d5d7dd; box-shadow: inset 4px 0 0 0 transparent; text-decoration: none; }
+.side-tabs a:hover { color: #f7f7f8; box-shadow: inset 4px 0 0 0 #4b4f5c; }
+.side-tabs a[aria-selected="true"] { color: #f7f7f8; box-shadow: inset 4px 0 0 0 #f7f7f8; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: #335fff; }
+.tippy-box { border: 1px solid var(--pf-line); border-radius: 12px !important; overflow: hidden; box-shadow: 0 12px 32px rgb(0 0 0 / .3); }
+@media (max-width: 767px) { .side-tabs { width: 100%; display: flex; overflow-x: auto; } .side-tabs a { white-space: nowrap; } .roxel-scroller h1 { font-size: 24px; line-height: 30px; } }
 /* Pages with a second list beside the sidebar. */
 @media (min-width: 1024px) {
   .roxel-scroller:has([data-side]) { padding-left: 326px; }
-  [data-side] { position: fixed; top: 42px; bottom: 0; left: 289px; width: 326px; overflow-y: auto; }
+  [data-side] { position: fixed; top: 40px; bottom: 0; left: 289px; width: 326px; overflow-y: auto; }
 }

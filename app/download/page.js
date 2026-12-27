@@ -1,5 +1,6 @@
 import { headers } from "next/headers";
 import { button } from "@/app/_roxel/styles";
+import { OpenInApp } from "@/app/_roxel/InApp";
 import ExperienceArt from "@/app/_roxel/ExperienceArt";
 import { getExperience, getMe, toId } from "../lib/data";
 
@@ -25,13 +26,14 @@ export default async function DownloadPage({ searchParams }) {
   );
   return (
     <div className="max-w-5xl mx-auto px-4 pt-5">
+      {game && <OpenInApp id={game.id} />}
       {game ? (
         <div className="flex flex-col sm:flex-row gap-6 items-start mb-10">
           <ExperienceArt experience={game} wide className="w-full sm:w-[340px] aspect-video rounded-lg shrink-0" />
           <div>
             <h1 className="font-extrabold text-3xl">Get the app to play {game.name}</h1>
             <p className="text-gray-300 mt-2">Games run in the Roxel app. {APPS[kind] ? "Install it, open it, log in, then press Play on this game." : "Here's how to install it:"}</p>
-            {APPS[kind] ? <a href={APPS[kind][2]} download className="inline-block mt-5 rounded-lg bg-[#335fff] px-6 py-3 font-bold hover:no-underline hover:brightness-110">Download {APPS[kind][0]}</a> : <ol className="list-decimal ml-5 mt-3 space-y-1">{STEPS[kind].map((s) => <li key={s}>{s}</li>)}</ol>}
+            {APPS[kind] ? <a href={APPS[kind][2]} download className="inline-block mt-5 rounded-lg bg-emerald-600 px-6 py-3 font-bold hover:no-underline hover:brightness-110">Download {APPS[kind][0]}</a> : <ol className="list-decimal ml-5 mt-3 space-y-1">{STEPS[kind].map((s) => <li key={s}>{s}</li>)}</ol>}
           </div>
         </div>
       ) : <h1 className="font-black text-3xl mb-5">Download</h1>}

@@ -5,7 +5,7 @@ import AuthShell, { Field, field } from "@/app/_roxel/AuthShell";
 import NoticeButton from "@/app/_roxel/NoticeButton";
 import { authenticate } from "../lib/actions";
 
-const other = "w-full bg-[#17191d] border border-[#2a2c32] hover:bg-[#1f2126] rounded-lg py-2 text-sm font-bold mt-2";
+const other = "w-full bg-[#191a1f] border border-[#2b2e38] hover:bg-[#1f2126] rounded-lg h-11 text-sm font-semibold mt-2";
 
 export default function LoginPage() {
     const [errorMessage, formAction, isPending] = useActionState(
@@ -21,7 +21,7 @@ export default function LoginPage() {
                 {errorMessage && (
                     <div role="alert" className="text-red-400 text-xs mb-3">{errorMessage}</div>
                 )}
-                <button className="w-full bg-emerald-600 disabled:opacity-60 rounded-lg py-2.5 font-bold" disabled={isPending}>
+                <button className="w-full bg-emerald-600 disabled:opacity-60 rounded-lg h-11 text-[15px] font-bold" disabled={isPending}>
                     {isPending ? "Logging in…" : "Log In"}
                 </button>
             </form>

@@ -44,12 +44,12 @@ export default async function Header() {
         ) : (
           <>
             <Link href="/signup" className="mr-2">
-              <button className="bg-emerald-600 py-1 px-2 rounded-lg">
+              <button className="bg-emerald-600 h-7 px-3 text-[13px] font-bold rounded-lg">
                 Sign Up
               </button>
             </Link>
             <Link href="/login">
-              <button className="border border-slate-400 py-1 px-2 rounded-lg">
+              <button className="border border-[#d0d9fb29] h-7 px-3 text-[13px] font-semibold rounded-lg">
                 Log In
               </button>
             </Link>

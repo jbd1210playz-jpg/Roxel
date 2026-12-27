@@ -31,10 +31,11 @@ export function makeRenderer(options) {
 
 // view: [look-at height, distance out, half height shown, turn, camera lift, sideways]
 const VIEWS = {
-  full: [0.85, 0.92, 0.32, 0.12], head: [1.5, 0.27, 0.32, 0.08], hat: [1.6, 0.3, 0.45, 0.16], hair: [1.52, 0.27, 0.5, 0.12],
+  full: [0.85, 0.92, 0.32, 0.12], head: [1.5, 0.27, 0.32, 0.08], hat: [1.56, 0.29, 0.45, 0.14], hair: [1.52, 0.27, 0.5, 0.12],
   face: [1.49, 0.21, 0.2, 0.02], glasses: [1.5, 0.2, 0.35, 0.06], shirt: [1.07, 0.38, 0.4, 0.12], pants: [0.5, 0.52, 0.4, 0.1], back: [1.05, 0.72, Math.PI - 0.45, 0.12],
   torso: [1.07, 0.38, 0.4, 0.12], armL: [1.05, 0.4, 0.9, 0.1], armR: [1.05, 0.4, -0.9, 0.1], legL: [0.45, 0.5, 0.7, 0.1], legR: [0.45, 0.5, -0.7, 0.1],
 };
+const TALL = { wizard: 0.24, antenna: 0.17, party: 0.17, crown: 0.03, bun: 0.12, spikes: 0.03, beanie: 0.05 }; // metres above an ordinary hat
 const MANNEQUIN = "#8d939c";
 const PARTS = { hat: ["head"], hair: ["head"], face: ["head", "face"], glasses: ["head"], shirt: ["body", "arms", "head"], pants: ["legs", "body"], back: ["body", "arms", "head", "legs"] };
 
@@ -57,9 +58,9 @@ function draw({ skin, items, view, item }) {
   const figure = item ? buildFigure({ skin: MANNEQUIN, items: [item], only: PARTS[item.type] ?? ["head", "body", "arms", "legs"] }) : buildFigure({ skin, items });
   const [y, half, turn, lift] = VIEWS[item ? item.type : view];
   pose(figure, { t: 0.4 });
-  const tall = (item ? [item] : items).some((i) => i.type === "hat" && i.style === "wizard");
-  const wings = item?.type === "back" && item.style === "wings";
-  const h = half * (tall && view !== "full" && (item || view === "head") ? 1.28 : 1) * (wings ? 0.92 : 1) * (tall && !item && view === "full" ? 1.1 : 1), cy = y + (tall && (item || view === "head") ? half * 0.3 : 0) + (wings ? 0.1 : 0) + (tall && !item && view === "full" ? 0.1 : 0);
+  // Tall hats and hair need more room above the head.
+  const tall = Math.max(0, ...(item ? [item] : items).map((i) => (i.mesh_id || i.adjust ? 0 : TALL[i.style] ?? 0))), wings = item?.type === "back" && item.style === "wings";
+  const near = item || view === "head", h = half * (wings ? 1.05 : 1) + (near ? tall * 0.5 : tall * 0.35), cy = y + (near ? tall * 0.5 : tall * 0.35) + (wings ? 0.08 : 0);
   Object.assign(camera, { left: -h, right: h, top: h, bottom: -h });
   camera.position.set(Math.sin(turn) * 4, cy + lift * 4, Math.cos(turn) * 4);
   camera.lookAt(0, cy, 0);

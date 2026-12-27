@@ -18,7 +18,7 @@ function Side({ title, items, rox }) {
       <div className="flex flex-wrap gap-2">
         {items.map((i) => (
           <Link key={i.id} href={itemHref(i)} className="w-[104px] hover:no-underline">
-            <div className="w-[104px] h-[104px] bg-[#393b3d] rounded-lg p-2 relative"><ItemArt item={i} className="w-full h-full" /><span className="absolute bottom-1 left-1 rounded-full bg-black bg-opacity-70 px-2 text-xs font-bold flex items-center gap-1"><Spark />#{i.serial}</span></div>
+            <div className="w-[104px] h-[104px] bg-[#272930] rounded-lg p-2 relative"><ItemArt item={i} className="w-full h-full" /><span className="absolute bottom-1 left-1 rounded-full bg-black bg-opacity-70 px-2 text-xs font-bold flex items-center gap-1"><Spark />#{i.serial}</span></div>
             <div className="text-xs font-bold mt-1 truncate">{i.name}</div>
           </Link>
         ))}

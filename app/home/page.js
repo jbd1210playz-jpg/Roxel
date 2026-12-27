@@ -14,8 +14,8 @@ export default async function Home() {
   const me = await getMe();
   const [games, friends, profile] = await Promise.all([getRecommended(), me ? getPeople(me.id, "friends", 12) : [], me && getProfile(me.id)]);
   return (
-    <div className="px-4 md:px-8 pt-8">
-      <h1 className="font-extrabold text-[34px] mb-5">Home</h1>
+    <div className="px-4 md:px-8 pt-7 pb-6">
+      <h1 className="font-extrabold mb-5">Home</h1>
       {me && (
         <>
           <div className="flex items-center mb-3"><h2 className="font-bold text-xl flex-1">Friends ({profile.friends})</h2><Link href={`/users/${me.id}/friends`} className={more}>See All →</Link></div>
@@ -26,7 +26,7 @@ export default async function Home() {
         </>
       )}
       <div className="flex items-center mb-3"><h2 className="font-bold text-xl flex-1">Recommended For You</h2><Link href="/charts" className={more}>Browse Charts →</Link></div>
-      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-x-4 gap-y-7">{games.map((e) => <WideCard key={e.id} experience={e} />)}</div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 min-[1850px]:grid-cols-5 gap-x-4 gap-y-7">{games.map((e) => <WideCard key={e.id} experience={e} />)}</div>
     </div>
   );
 }

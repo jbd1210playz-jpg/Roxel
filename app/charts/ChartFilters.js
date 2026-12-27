@@ -7,7 +7,7 @@ export default function ChartFilters({ device, genre }) {
   const router = useRouter();
   const path = usePathname();
   const go = (next) => router.push(`${path}?${new URLSearchParams(Object.entries({ device, genre, ...next }).filter(([, v]) => v))}`);
-  const pill = "bg-white text-gray-800 rounded-full font-medium px-4 py-1";
+  const pill = "bg-[#f7f7f8] text-[#191a1f] rounded-full font-semibold text-sm px-4 h-9 [&>option]:bg-white [&>option]:text-[#191a1f]";
   return (
     <div className="flex gap-2 mt-2 mb-6">
       <select aria-label="Device" className={pill} value={device} onChange={(e) => go({ device: e.target.value })}>

@@ -50,7 +50,7 @@ export default async function UserProfile({ params, searchParams }) {
 
   return (
     <div className="max-w-[970px] mx-auto pt-6 px-3 lg:px-0" style={vars} data-profile={page ? '' : undefined}>
-      {(page || (me?.plus && me.theme.profile && !me.theme.site)) && <style>{`body[class] .roxel-scroller.roxel-scroller{background:${page || '#232527'}}`}</style>}
+      {(page || (me?.plus && me.theme.profile && !me.theme.site)) && <style>{`body[class] .roxel-scroller.roxel-scroller{background:${page || '#121215'}}`}</style>}
       <ProfileHero skin={profileUser.skin_color} items={profileUser.worn} name={profileUser.display_name} style={backgroundStyle(banner)} />
       <div className="flex flex-wrap gap-x-3 gap-y-3 -mt-[21px] relative">
         <div className="relative w-32 h-32 shrink-0">

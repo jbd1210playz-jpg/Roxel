@@ -2,9 +2,9 @@ import FooterLink from './FooterLink';
 
 export default function Footer() {
   return (
-    <footer className="flex flex-col mt-12 items-center justify-center w-full h-24 max-w-5xl mx-auto ">
+    <footer className="flex flex-col mt-12 items-center justify-center w-full pb-6 max-w-5xl mx-auto px-4">
       <div className="flex flex-col">
-        <div className="flex justify-between pb-8 border-b border-gray-500">
+        <div className="flex flex-wrap justify-center gap-y-2 pb-6 border-b border-gray-600">
           <FooterLink href="/info/about-us">About Us</FooterLink>
           <FooterLink href="/info/jobs">Jobs</FooterLink>
           <FooterLink href="/info/blog">Blog</FooterLink>

@@ -10,7 +10,7 @@ import { isPart } from "@/app/_roxel/studio/tree";
 
 const DEG = 180 / Math.PI, tidy = (v) => Math.round(v * 1000) / 1000;
 
-export default function Viewport({ place, picked, tool, snap, wall, grid = true, onSelect, onMany, onDraw, spot }) {
+export default function Viewport({ place, picked, tool, snap, turn = 15, wall, grid = true, onSelect, onMany, onDraw, spot }) {
   const holder = useRef(null), view = useRef(null);
   const live = useRef({}); live.current = { onSelect, onMany, onDraw, tool, snap, wall };
 
@@ -127,10 +127,10 @@ export default function Viewport({ place, picked, tool, snap, wall, grid = true,
     if (list.length && (tool === "move" || tool === "rotate")) {
       const box = new THREE.Box3(); for (const m of list) box.expandByObject(m);
       v.pivot.scale.set(1, 1, 1); if (list.length === 1) { v.pivot.position.copy(list[0].position); v.pivot.quaternion.copy(list[0].quaternion); } else { box.getCenter(v.pivot.position); v.pivot.quaternion.identity(); }
-      v.gizmo.attach(v.pivot); v.gizmo.setMode(tool === "move" ? "translate" : "rotate"); v.gizmo.setSpace(tool === "move" ? "world" : "local"); v.gizmo.setTranslationSnap(null); v.gizmo.setRotationSnap(snap ? Math.PI / 12 : null);
+      v.gizmo.attach(v.pivot); v.gizmo.setMode(tool === "move" ? "translate" : "rotate"); v.gizmo.setSpace(tool === "move" ? "world" : "local"); v.gizmo.setTranslationSnap(null); v.gizmo.setRotationSnap(turn ? (turn * Math.PI) / 180 : null);
     } else v.gizmo.detach();
     v.draw();
-  }, [picked, tool, snap, place]);
+  }, [picked, tool, snap, turn, place]);
 
   useEffect(() => { const v = view.current; v.grid.visible = grid; v.draw(); }, [grid]);
 

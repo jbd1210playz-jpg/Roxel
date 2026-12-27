@@ -28,22 +28,11 @@ function canvasTexture(key, size, draw, { repeat, color = true } = {}) {
     return t;
   });
 }
-const weave = () => canvasTexture("weave", 128, (g, s) => {
-  let n = 7;
-  for (let y = 0; y < s; y += 2) for (let x = 0; x < s; x += 2) {
-    n = (n * 16807) % 2147483647;
-    const v = 118 + ((x / 2 + y / 2) % 2) * 26 + (n % 24);
-    g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, y, 2, 2);
-  }
-}, { repeat: [7, 7], color: false });
-
 const mat = (key, make) => cached(`mat:${key}`, make);
 const skinMat = (c) => mat(`skin${c}`, () => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.48, clearcoat: 0.18, clearcoatRoughness: 0.55 }));
-const cloth = (c, map) => mat(`cloth${c}${map?.id ?? ""}`, () => new THREE.MeshStandardMaterial({ color: map ? "#ffffff" : c, map: map ?? null, roughness: 0.92, bumpMap: weave(), bumpScale: 0.6, side: THREE.DoubleSide }));
+const cloth = (c, map) => mat(`cloth${c}${map?.id ?? ""}`, () => new THREE.MeshStandardMaterial({ color: map ? "#ffffff" : c, map: map ?? null, roughness: 0.72, side: THREE.DoubleSide }));
 const plastic = (c, roughness = 0.38) => mat(`plastic${c}${roughness}`, () => new THREE.MeshPhysicalMaterial({ color: c, roughness, clearcoat: 0.4, clearcoatRoughness: 0.3, side: THREE.DoubleSide }));
 const metal = (c) => mat(`metal${c}`, () => new THREE.MeshStandardMaterial({ color: c, roughness: 0.24, metalness: 0.92, side: THREE.DoubleSide }));
-const hairMat = (c) => mat(`hair${c}`, () => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.55, sheen: 0.6, sheenColor: new THREE.Color(c).offsetHSL(0, 0, 0.25), side: THREE.DoubleSide }));
-const glow = (c) => mat(`glow${c}`, () => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.9, roughness: 0.4 }));
 
 const shade = (c, amount) => `#${new THREE.Color(c).offsetHSL(0, 0, amount).getHexString()}`;
 
@@ -69,115 +58,122 @@ function headPoint(a, y, off = 0, { hang = false } = {}) {
   const r = Math.sqrt(Math.max(0, BALL * BALL - dy * dy)) * k;
   return [Math.sin(a) * r, MID + dy * k, Math.cos(a) * r];
 }
-// A cap over the skull. edge(a) gives the lower edge for each direction.
-const skullCap = (key, edge, off, opts = {}) => geo(`cap${key}`, () => surface((u, v) => {
-  const a = (u - 0.5) * Math.PI * 2, t = 1 - v, e = edge(a);
-  const y = TOP - (TOP - e) * (1 - Math.cos(t * Math.PI / 2)) ** 0.92;
-  const o = typeof off === "function" ? off(a, t, y) : off;
-  return headPoint(a, y, o, { hang: true, ...opts });
-}, 120, 40));
+// ---- toy pieces ----
+// Accessories are chunky, flat-sided shapes in plain colors, like molded toy parts.
+const toy = (c, { rough = 0.5, metal: shiny = 0, map = null } = {}) => mat(`toy${c}${rough}${shiny}${map?.id ?? ""}`, () => new THREE.MeshStandardMaterial({ color: map ? "#ffffff" : c, map, roughness: rough, metalness: shiny, flatShading: true, side: THREE.DoubleSide }));
+const gold = (c) => toy(c, { rough: 0.32, metal: 0.55 });
+const block = (x, y, z, r = 0.004) => geo(`block${x},${y},${z},${r}`, () => new RoundedBoxGeometry(x, y, z, 1, Math.min(r, x / 2.1, y / 2.1, z / 2.1)));
+const drum = (a, b, h, n = 12) => geo(`drum${a},${b},${h},${n}`, () => new THREE.CylinderGeometry(a, b, h, n));
+const gemstone = (r, n = 0) => geo(`rock${r},${n}`, () => new THREE.IcosahedronGeometry(r, n));
+// The top of a ball, cut flat. from: where it stops, in head units.
+const dome = (r, from, n = 14, rows = 5) => geo(`dome${r},${from},${n},${rows}`, () => new THREE.SphereGeometry(r, n, rows, 0, Math.PI * 2, 0, Math.acos(Math.max(-1, Math.min(1, (from - MID) / r)))));
+const plate = (key, points, depth, bevel = 0.003) => geo(`plate${key}`, () => { const s = new THREE.Shape(); points().forEach(([x, y], i) => s[i ? "lineTo" : "moveTo"](x, y)); s.closePath(); const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 1, curveSegments: 6 }); g.translate(0, 0, -depth / 2); return g; });
+const starPoints = (R, r = R * 0.45, n = 5) => () => Array.from({ length: n * 2 }, (_, i) => { const a = Math.PI / 2 + (i * Math.PI) / n, k = i % 2 ? r : R; return [Math.cos(a) * k, Math.sin(a) * k]; });
+// A lock of hair: a thick spike that starts wide, bends forward (+z) and ends in a point.
+const lockShape = (long, wide, bend = 0.3, flat = 0.6) => geo(`lock${long},${wide},${bend},${flat}`, () => { const g = new THREE.CylinderGeometry(0.0006, wide, long, 5, 4), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const t = Math.min(1, Math.max(0, p.getY(i) / long + 0.5)), full = ((1 - t) ** 0.62 * wide + 0.0004) / (wide * (1 - t) + 0.0006 * t); p.setX(i, p.getX(i) * full); p.setZ(i, p.getZ(i) * full * flat + t * t * bend * long); p.setY(i, t * long); } g.computeVertexNormals(); return g; });
+// Puts something on the head's surface. a: angle from the front, y: height, tilt: 0 points straight out, 1.57 straight down.
+function stuck(head, geometry, material, a, y, out, tilt = 0, roll = 0, s = 1) {
+  const pivot = new THREE.Group(); pivot.position.set(...headPoint(a, y, out)); pivot.rotation.set(0, a, 0);
+  add(pivot, geometry, material, { r: [tilt, 0, roll], s }); head.add(pivot); return pivot;
+}
 
 // ---- faces ----
-// Big glossy eyes set wide apart, stubby brows, a small lopsided mouth and a blush.
+// Flat printed faces: solid shapes, thick lines, no shading.
 function faceTexture({ style, color, color2 }) {
   return canvasTexture(`face${style}${color}${color2}`, 512, (g) => {
-    const L = 150, R = 362, line = (w, fn) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); fn(); g.stroke(); };
-    const eye = (x, big = 1) => {
-      g.fillStyle = color; g.beginPath(); g.arc(x, 220, 39 * big, 0, 7); g.fill();
-      g.fillStyle = "#fff"; g.beginPath(); g.arc(x + 13, 206, 13 * big, 0, 7); g.fill(); g.beginPath(); g.arc(x - 13, 235, 6, 0, 7); g.fill();
-    };
-    const shut = (x, up) => line(15, () => { g.moveTo(x - 38, 224); g.quadraticCurveTo(x, 224 + (up ? -44 : 40), x + 38, 224); });
-    const brow = (x, tilt = 0, lift = 0) => line(17, () => { g.moveTo(x - 27, 146 - lift + tilt); g.lineTo(x + 27, 146 - lift - tilt); });
-    for (const x of [L - 46, R + 46]) { const b = g.createRadialGradient(x, 306, 4, x, 306, 44); b.addColorStop(0, `${color2}66`); b.addColorStop(1, `${color2}00`); g.fillStyle = b; g.fillRect(x - 50, 256, 100, 100); }
-    const smirk = () => line(14, () => { g.moveTo(226, 326); g.quadraticCurveTo(270, 350, 304, 312); });
-    if (style === "wink") { eye(L); shut(R, true); brow(L, -8, 12); brow(R, -4); smirk(); }
-    else if (style === "sleepy") { shut(L); shut(R); brow(L, 7, -10); brow(R, -7, -10); line(13, () => { g.moveTo(238, 326); g.lineTo(276, 326); }); }
-    else if (style === "surprised") { eye(L, 1.15); eye(R, 1.15); brow(L, 5, 30); brow(R, -5, 30); g.fillStyle = color; g.beginPath(); g.ellipse(256, 336, 21, 27, 0, 0, 7); g.fill(); }
-    else if (style === "grin") {
-      eye(L); eye(R); brow(L, 4, 6); brow(R, -4, 6);
-      g.beginPath(); g.moveTo(200, 302); g.lineTo(312, 302); g.quadraticCurveTo(306, 370, 256, 370); g.quadraticCurveTo(206, 370, 200, 302); g.closePath(); g.fillStyle = "#6b2430"; g.fill();
-      g.save(); g.clip(); g.fillStyle = "#fff"; g.fillRect(196, 300, 120, 24); g.restore(); line(10, () => { g.moveTo(200, 302); g.lineTo(312, 302); });
-    } else { eye(L); eye(R); brow(L, 3); brow(R, -9, 8); smirk(); }
+    const L = 158, R = 354, line = (w, fn) => { g.strokeStyle = color; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); fn(); g.stroke(); };
+    const eye = (x, h = 74, w = 48) => { g.fillStyle = color; g.beginPath(); g.roundRect(x - w / 2, 214 - h / 2, w, h, 20); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.roundRect(x - w / 2 + 25, 214 - h / 2 + 9, 14, 20, 6); g.fill(); };
+    const bar = (x, tilt = 0) => line(18, () => { g.moveTo(x - 30, 220 - tilt); g.lineTo(x + 30, 220 + tilt); });
+    const brow = (x, tilt, y = 142) => line(20, () => { g.moveTo(x - 32, y + tilt); g.lineTo(x + 32, y - tilt); });
+    const mouth = (path, teeth) => { g.beginPath(); path(); g.closePath(); g.fillStyle = color; g.fill(); if (teeth) { g.save(); g.clip(); g.fillStyle = "#fff"; g.fillRect(150, 296, 212, teeth); g.fillStyle = color2; g.beginPath(); g.ellipse(256, 392, 46, 26, 0, 0, 7); g.fill(); g.restore(); line(10, path); } };
+    const half = () => line(17, () => { g.moveTo(206, 322); g.lineTo(282, 334); g.lineTo(318, 304); });
+    if (style === "wink") { eye(L); line(18, () => { g.moveTo(R - 32, 206); g.lineTo(R + 22, 222); g.lineTo(R - 32, 238); }); brow(L, 8, 134); brow(R, -8); half(); }
+    else if (style === "sleepy") { bar(L, 5); bar(R, -5); brow(L, -9, 168); brow(R, 9, 168); line(16, () => { g.moveTo(232, 330); g.lineTo(280, 330); }); }
+    else if (style === "surprised") { eye(L, 92, 56); eye(R, 92, 56); brow(L, 6, 118); brow(R, -6, 118); mouth(() => g.roundRect(230, 300, 52, 66, 24)); }
+    else if (style === "grin") { eye(L); eye(R); brow(L, -10, 146); brow(R, 10, 146); mouth(() => { g.moveTo(176, 296); g.lineTo(336, 296); g.lineTo(316, 356); g.lineTo(276, 380); g.lineTo(236, 380); g.lineTo(196, 356); }, 26); }
+    else { eye(L); eye(R); brow(L, 6, 140); brow(R, 4, 130); half(); }
   });
 }
-const faceGeo = () => geo("face", () => surface((u, v) => headPoint((u - 0.5) * 1.7, -0.066 + v * 0.17, 0.0012), 40, 40, { closed: false }));
+const faceGeo = () => geo("face", () => surface((u, v) => headPoint((u - 0.5) * 1.9, -0.076 + v * 0.19, 0.0012), 40, 40, { closed: false }));
 
 function buildFace(head, item) {
-  const face = item ?? { style: "smile", color: "#23262b", color2: "#e2574c" };
-  const map = faceTexture(face.style === "shades" ? { ...face, style: "smile", color: "#23262b" } : face);
+  const face = item ?? { style: "smile", color: "#1b1d21", color2: "#e2574c" };
+  const map = faceTexture(face.style === "shades" ? { ...face, style: "smile", color: "#1b1d21" } : face);
   add(head, faceGeo(), mat(`face${map.id}`, () => new THREE.MeshStandardMaterial({ map, transparent: true, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 }))).castShadow = false;
 }
 
 // ---- glasses ----
-// Each style is an outline per lens, drawn around the ball from the nose outwards: u across, v around the edge.
+// Thick frames cut from one block, bent around the front of the head.
 const LENSES = {
-  shades: (a) => [0.1 + 0.39 * (1 + Math.cos(a)), 0.03 + Math.sin(a) * 0.027],
-  round: (a) => [0.41 + 0.3 * Math.cos(a), 0.032 + 0.034 * Math.sin(a)],
-  square: (a) => { const c = Math.cos(a), n = Math.sin(a), k = 1 / Math.max(Math.abs(c), Math.abs(n)) ** 0.8; return [0.42 + 0.3 * c * k, 0.032 + 0.026 * n * k]; },
-  visor: (a) => [0.42 + 0.46 * Math.cos(a), 0.032 + 0.026 * Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.5],
+  shades: [0.074, 0.046, () => [[-0.037, 0.023], [0.037, 0.023], [0.034, -0.009], [0.018, -0.024], [-0.016, -0.024], [-0.034, -0.007]]],
+  round: [0.068, 0.068, () => Array.from({ length: 10 }, (_, i) => { const a = ((i + 0.5) / 10) * Math.PI * 2; return [Math.cos(a) * 0.034, Math.sin(a) * 0.034]; })],
+  square: [0.072, 0.052, () => [[-0.036, 0.026], [0.036, 0.026], [0.036, -0.026], [-0.036, -0.026]]],
 };
 function buildGlasses(head, { style, color, color2 }) {
-  const outline = LENSES[style] ?? LENSES.shades, dark = style === "shades" || style === "visor", frame = plastic(color, 0.3);
-  const lens = mat(`lens${dark}${color2}`, () => new THREE.MeshPhysicalMaterial(dark ? { color: "#0d0f12", roughness: 0.06, metalness: 0.4, clearcoat: 1, envMapIntensity: 1.6, sheen: 0.35, sheenColor: new THREE.Color(color2), side: THREE.DoubleSide } : { color: color2, roughness: 0.05, transparent: true, opacity: 0.28, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false }));
-  const tube = (key, points, thick, closed = false) => add(head, geo(key, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points().map((p) => new THREE.Vector3(...p)), closed), 48, thick, 8, closed)), frame);
-  for (const s of [-1, 1]) {
-    add(head, geo(`lens${style}${s}`, () => surface((u, v) => { const [x, y] = outline(v * Math.PI * 2), [cx, cy] = [0.42, 0.031]; return headPoint(s * (cx + (x - cx) * u), cy + (y - cy) * u, 0.013); }, 8, 48, { closed: false })), lens).castShadow = false;
-    tube(`rim${style}${s}`, () => Array.from({ length: 24 }, (_, i) => { const [x, y] = outline((i / 24) * Math.PI * 2); return headPoint(s * x, y, 0.0135); }), dark ? 0.0028 : 0.0036, true);
-    tube(`temple${s}`, () => [0.78, 1.1, 1.4, 1.75].map((a) => headPoint(s * a, 0.036, 0.011)), 0.0035);
+  const frame = toy(color, { rough: 0.35 });
+  if (style === "visor") {
+    const glass = mat(`visor${color2}`, () => new THREE.MeshStandardMaterial({ color: color2, emissive: color2, emissiveIntensity: 0.28, roughness: 0.15, metalness: 0.3, flatShading: true }));
+    for (let i = -3; i <= 3; i++) stuck(head, block(0.044, 0.046 - Math.abs(i) * 0.003, 0.012, 0.002), glass, i * 0.3, 0.036, 0.018);
+    for (let i = -4; i <= 4; i++) stuck(head, block(0.046, 0.013, 0.02, 0.002), frame, i * 0.3, 0.064, 0.018);
+    for (const s of [-1, 1]) stuck(head, block(0.05, 0.034, 0.018, 0.003), frame, s * 1.45, 0.042, 0.012);
+    return;
   }
-  tube("bridge", () => [-0.16, 0, 0.16].map((a) => headPoint(a, 0.044, 0.015)), 0.0038);
+  const [w, h, points] = LENSES[style] ?? LENSES.shades, dark = !LENSES[style] || style === "shades";
+  const lens = mat(`lens${dark}${color2}`, () => new THREE.MeshStandardMaterial(dark ? { color: "#0c0d10", roughness: 0.12, metalness: 0.5 } : { color: color2, roughness: 0.1, transparent: true, opacity: 0.35 }));
+  const rim = geo(`rim${style}`, () => { const at = points(), s = new THREE.Shape(), hole = new THREE.Path(), k = [1 + 0.02 / w, 1 + 0.02 / h]; at.forEach(([x, y], i) => { s[i ? "lineTo" : "moveTo"](x * k[0], y * k[1]); hole[i ? "lineTo" : "moveTo"](x * 0.88, y * 0.86); }); s.closePath(); hole.closePath(); s.holes.push(hole); const g = new THREE.ExtrudeGeometry(s, { depth: 0.013, bevelEnabled: false }); g.translate(0, 0, -0.0065); return g; });
+  for (const s of [-1, 1]) {
+    const side = stuck(head, rim, frame, s * 0.4, 0.034, 0.02); side.children[0].scale.x = s;
+    add(side, plate(`glass${style}`, points, 0.005, 0), lens, { s: [s * 0.95, 0.95, 1] }).castShadow = false;
+    if (dark) add(side, block(0.012, 0.007, 0.002, 0.001), toy(color2), { p: [-0.017, 0.012, 0.0035], r: [0, 0, 0.5] });
+    for (const [a, long] of [[0.86, 0.05], [1.24, 0.05], [1.62, 0.05]]) stuck(head, block(long, 0.014, 0.01, 0.002), frame, s * a, 0.044, 0.012);
+  }
+  add(head, block(0.032, 0.012, 0.014, 0.002), frame, { p: [0, 0.046, 0.137] });
 }
 
 // ---- hair ----
-const hairline = (a) => { const f = Math.cos(a); return f > 0.55 ? 0.082 : f > -0.1 ? 0.082 - (0.55 - f) * 0.11 : 0.0105 - (-0.1 - f) * 0.1; };
-const strands = (a, t, deep) => deep * (Math.sin(a * 46 + t * 5) * 0.5 + Math.sin(a * 27 - t * 9) * 0.5);
-const taper = (t) => Math.min(1, (1 - t) * 9);
+const hairline = (a) => { const f = Math.cos(a); return f > 0.5 ? 0.082 : f > -0.1 ? 0.03 : -0.045; };
+// Low-sided cap that hugs the skull down to a stepped hairline.
+const scalp = (key, off, edge = hairline) => geo(`scalp${key}${off}`, () => { const g = new THREE.SphereGeometry(BALL + off, 18, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i) + MID, z = p.getZ(i), low = edge(Math.atan2(x, z)); if (y < low) { const [nx, , nz] = headPoint(Math.atan2(x, z), low, off * 0.6); p.setXYZ(i, y < low - 0.05 ? nx * 0.8 : nx, low, y < low - 0.05 ? nz * 0.8 : nz); } else p.setY(i, y); } g.computeVertexNormals(); return g; });
 
 function buildHair(head, { style, color, color2 }, covered) {
-  const m = hairMat(color), tip = hairMat(color2);
-  const thick = covered ? 0.006 : 0.017;
+  const m = toy(color, { rough: 0.62 }), tip = toy(color2, { rough: 0.62 }), up = covered ? 0.006 : 0.016;
   if (style === "bob") {
-    const edge = (a) => { const f = Math.cos(a); return f > 0.62 ? 0.07 - 0.02 * Math.sin(a * 2 + 0.6) : f > 0.45 ? 0.07 - (0.62 - f) * 1.12 : -0.125 - 0.02 * Math.max(0, -f); };
-    add(head, skullCap(`bob${covered}`, edge, (a, t, y) => (y < 0.02 ? 0.021 : thick) * (0.55 + 0.45 * taper(t)) + strands(a, t, 0.0022)), m);
+    add(head, scalp("bob", up, (a) => (Math.cos(a) > 0.5 ? 0.084 : 0)), m);
+    // Slabs hanging down the sides and back, then a heavy fringe.
+    for (let i = 0; i < 11; i++) { const a = 0.98 + (i / 10) * (Math.PI * 2 - 1.96), long = 0.15 + 0.014 * (i % 2); stuck(head, block(0.072, long, 0.034, 0.008), i % 3 === 1 ? tip : m, a, 0.045, 0.012).children[0].position.y = -long / 2 + 0.03; }
+    for (const [a, w, long, r] of [[-0.62, 0.06, 0.07, 0.12], [-0.22, 0.066, 0.055, 0.06], [0.2, 0.07, 0.05, -0.05], [0.62, 0.06, 0.072, -0.14]]) stuck(head, block(w, long, 0.026, 0.007), a === 0.2 ? tip : m, a, covered ? 0.046 : 0.088, covered ? 0.006 : 0.012, covered ? 0 : -0.25, r, covered ? 0.8 : 1);
     return;
   }
   if (style === "curls") {
-    add(head, skullCap(`curl${covered}`, (a) => hairline(a) - 0.012, thick), m);
-    const spots = geo("curlspots", () => {
-      const list = [];
-      for (let i = 0; i < 150; i++) {
-        const k = (i + 0.5) / 150, y = TOP + 0.004 - k * 0.2, a = i * 2.39996;
-        if (y > hairline(((a + Math.PI) % (Math.PI * 2)) - Math.PI) - 0.004) list.push([a, y, 0.75 + 0.5 * ((i * 7919) % 13) / 13, i]);
-      }
-      return list;
-    });
-    for (const [a, y, s, i] of spots) {
-      if (covered && y > 0.03) continue;
-      add(head, geo("curl", () => new THREE.TorusKnotGeometry(0.0125, 0.0068, 40, 7, 2, 3)), i % 4 ? m : tip, { p: headPoint(a, Math.min(y, TOP - 0.003), 0.018), r: [a * 3, a * 5, i], s: s * 1.15 });
+    add(head, scalp("curl", up * 0.7), m);
+    for (let i = 0; i < 44; i++) {
+      const k = (i + 0.5) / 44, y = TOP - k * 0.19, a = i * 2.39996, turn = Math.atan2(Math.sin(a), Math.cos(a));
+      if (y < hairline(turn) + 0.012 || (covered && y > 0.035)) continue;
+      add(head, gemstone(0.036 + 0.006 * ((i * 7) % 3), 1), i % 4 ? m : tip, { p: headPoint(a, Math.min(y, TOP - 0.004), 0.02), r: [i, i * 2, i * 3] });
     }
     return;
   }
-  add(head, skullCap(`short${style}${covered}`, hairline, (a, t) => thick * taper(t) + strands(a, t, style === "bun" ? 0.0016 : 0.0024)), m);
-  if (covered) return;
+  add(head, scalp(style, up), m);
   if (style === "spikes") {
-    const lock = geo("lock", () => surface((u, v) => {
-      const a = u * Math.PI * 2, r = 0.024 * (1 - v) ** 0.7, bend = v * v * 0.026;
-      return [-Math.sin(a) * r, v * 0.05, -Math.cos(a) * r * 0.62 + bend];
-    }, 14, 14));
+    // Big swept spikes: a fringe, a crest and rows down the back.
+    // height, angles, length, width, tilt (0 up, 1.57 out, 3.14 down), bend, how far out
+    const rows = [
+      [0.1, [-0.78, -0.4, 0, 0.42, 0.8], 0.085, 0.034, 2.2, -0.12, 0.016],
+      [0.118, [-1.25, -0.62, 0.05, 0.7, 1.3], 0.095, 0.042, 1.2, -0.25, 0.002],
+      [0.131, [-2.6, -1.6, 0.3, 1.7, 2.7], 0.095, 0.046, 0.85, -0.3, -0.004],
+      [0.08, [-2.75, -2.2, -1.65, 1.65, 2.2, 2.75, 3.14], 0.09, 0.044, 1.75, -0.2, 0],
+      [0.02, [-2.8, -2.35, -1.9, 1.9, 2.35, 2.8, 3.14], 0.085, 0.04, 2.35, -0.15, 0.002],
+    ];
     let i = 0;
-    for (const [y, n, lean, s] of [[0.1325, 1, 0.1, 1.1], [0.126, 6, 0.3, 1.15], [0.11, 11, 0.55, 1.05], [0.085, 12, 0.95, 0.75]]) for (let k = 0; k < n; k++, i++) {
-      const a = (k / n) * Math.PI * 2 + y * 30;
-      if (y < 0.1 && Math.cos(a) > 0.1) continue;
-      const pivot = new THREE.Group();
-      pivot.position.set(...headPoint(a, y, 0.004));
-      pivot.rotation.set(-0.28, a, 0, "XYZ");
-      add(pivot, lock, i % 3 ? m : tip, { r: [lean + 0.12 * Math.sin(i * 5), 0, 0.22 * Math.sin(i * 3)], s: s * (0.85 + 0.25 * Math.abs(Math.sin(i * 7))) });
-      head.add(pivot);
-    }
-  } else {
-    add(head, geo("bunball", () => surface((u, v) => { const a = u * Math.PI * 2, b = v * Math.PI, r = 0.047 + 0.003 * Math.sin(a * 8 + b * 7); return [-Math.sin(a) * Math.sin(b) * r, -Math.cos(b) * r * 0.86, -Math.cos(a) * Math.sin(b) * r]; }, 60, 30)), m, { p: [0, 0.168, -0.035], r: [-0.4, 0, 0] });
-    add(head, torus(0.029, 0.007), tip, { p: [0, 0.135, -0.025], r: [Math.PI / 2 - 0.4, 0, 0] });
+    for (const [y, angles, long, wide, tilt, bend, out] of rows) for (const a of angles) { i++; if (covered && y > 0.04) continue; stuck(head, lockShape(long, wide, bend), i % 3 ? m : tip, a, y, out, tilt, 0.16 * Math.sin(i * 2.3), 1 + 0.12 * Math.sin(i * 5)); }
+    return;
   }
+  // Swept back and tied up, with a loose lock on each side.
+  for (const a of [-0.85, -0.45, 0, 0.45, 0.85]) if (!covered) stuck(head, block(0.052, 0.07, 0.02, 0.006), a ? m : tip, a, 0.1, 0.012, -0.75, -a * 0.35);
+  for (const s of [-1, 1]) stuck(head, lockShape(0.11, 0.02, 0.1), tip, s * 1.02, 0.07, 0.006, Math.PI - 0.1, 0);
+  if (covered) return;
+  add(head, drum(0.034, 0.042, 0.022, 10), tip, { p: [0, 0.146, -0.03], r: [-0.35, 0, 0] });
+  add(head, gemstone(0.056, 1), m, { p: [0, 0.188, -0.045], s: [1.08, 0.9, 1.08] });
 }
 
 // ---- hats ----
@@ -188,53 +184,50 @@ const stripes = (key, a, b, n, slant = 0) => canvasTexture(`st${key}${a}${b}${n}
 });
 
 function buildHat(head, { style, color, color2 }) {
-  const c = cloth(color), c2 = cloth(color2);
+  const c = toy(color), c2 = toy(color2), at = (y, z = 0) => ({ p: [0, y, z] });
   if (style === "cap") {
-    add(head, skullCap("hcap", () => 0.056, (a, t) => 0.026 + 0.0014 * (Math.abs(Math.sin(a * 3)) < 0.05 ? -1 : 0) + 0.002 * t), c);
-    add(head, skullCap("hband", () => 0.053, (a, t) => (t > 0.9 ? 0.0285 : 0.02)), c2);
-    add(head, geo("brim", () => surface((u, v) => {
-      const a = (u - 0.5) * 2.15, [x, , z] = headPoint(a, 0.058, 0.027), reach = v * 0.078 * Math.cos(a * 0.72) ** 0.55;
-      return [x * (1 + v * 0.05), 0.0585 - v * 0.014 - (x / 0.12) ** 2 * 0.02 * (0.4 + v), z + reach];
-    }, 40, 12, { closed: false })), c2);
-    add(head, geo("brimlow", () => surface((u, v) => {
-      const a = (u - 0.5) * 2.15, [x, , z] = headPoint(a, 0.058, 0.027), reach = v * 0.078 * Math.cos(a * 0.72) ** 0.55;
-      return [x * (1 + v * 0.05), 0.0555 - v * 0.014 - (x / 0.12) ** 2 * 0.02 * (0.4 + v), z + reach];
-    }, 40, 12, { closed: false })), c2);
-    add(head, ball(0.008), c2, { p: [0, 0.161, 0], s: [1, 0.6, 1] });
+    add(head, dome(0.139, 0.052), c, at(MID - 0.004));
+    add(head, drum(0.139, 0.141, 0.018, 14), c2, at(0.056));
+    // A solid peak that slopes down.
+    add(head, plate("peak", () => [...Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * Math.PI; return [Math.cos(a) * 0.108, 0.02 + Math.sin(a) * 0.115]; }), [-0.104, -0.03], [0.104, -0.03]], 0.012), c2, { p: [0, 0.05, 0.095], r: [Math.PI / 2 + 0.2, 0, 0] });
+    add(head, plate("badge", () => [[-0.034, 0.022], [0.034, 0.022], [0.034, -0.012], [0, -0.028], [-0.034, -0.012]], 0.01), c2, { p: [0, 0.104, 0.123], r: [-0.52, 0, 0] });
+    add(head, drum(0.014, 0.017, 0.014, 8), c2, at(0.156));
   } else if (style === "beanie") {
-    const rib = (d) => (a, t) => d + 0.0022 * Math.abs(Math.sin(a * 24)) + 0.009 * Math.sin(t * Math.PI) ** 2;
-    add(head, skullCap("bean", () => 0.045, rib(0.026)), c);
-    add(head, geo("cuff", () => surface((u, v) => { const a = (u - 0.5) * Math.PI * 2; return headPoint(a, 0.03 + v * 0.042, 0.031 + 0.006 * Math.sin(v * Math.PI) + 0.0022 * Math.abs(Math.sin(a * 24)), { hang: true }); }, 240, 10)), c2);
-    add(head, geo("pom", () => { const g = new THREE.IcosahedronGeometry(0.03, 12), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i), k = 1 + 0.13 * Math.sin(v.x * 900) * Math.sin(v.y * 870) * Math.sin(v.z * 910); p.setXYZ(i, v.x * k, v.y * k, v.z * k); } g.computeVertexNormals(); return g; }), c2, { p: [0, 0.182, 0] });
+    add(head, dome(0.142, 0.05, 12, 4), c, { p: [0, MID + 0.006, 0], s: [1, 1.08, 1] });
+    for (let i = 0; i < 12; i++) stuck(head, block(0.069, 0.058, 0.026, 0.006), i % 2 ? c2 : toy(shade(color2, -0.06)), (i / 12) * Math.PI * 2, 0.05, 0.028);
+    add(head, gemstone(0.044, 1), c2, at(0.196));
   } else if (style === "crown") {
-    const m = metal(color), ring = (key, r, w) => geo(key, () => surface((u, v) => { const a = (u - 0.5) * Math.PI * 2, tip = Math.abs(((u * 7 + 0.5) % 1) - 0.5) * 2; const h = v * (0.032 + 0.05 * tip ** 1.4); return [Math.sin(a) * (r + h * w), h, Math.cos(a) * (r + h * w)]; }, 168, 12));
-    const at = { p: [0, 0.075, 0] };
-    add(head, ring("crownout", 0.112, 0.12), m, at); add(head, ring("crownin", 0.107, 0.12), m, at);
-    add(head, geo("crownband", () => surface((u, v) => { const a = u * Math.PI * 2, b = v * Math.PI * 2, r = 0.111 + 0.0055 * Math.cos(b); return [-Math.sin(a) * r, 0.006 * Math.sin(b), -Math.cos(a) * r]; }, 90, 12)), m, { p: [0, 0.077, 0] });
-    const gem = mat(`gem${color2}`, () => new THREE.MeshPhysicalMaterial({ color: color2, roughness: 0.05, clearcoat: 1, emissive: color2, emissiveIntensity: 0.25 }));
-    for (let i = 0; i < 7; i++) { const a = ((i + 0.5) / 7) * Math.PI * 2; add(head, geo("gem", () => new THREE.OctahedronGeometry(0.0105, 0)), gem, { p: [Math.sin(a) * 0.115, 0.093, Math.cos(a) * 0.115], r: [0, a, 0], s: [1, 1.25, 0.6] }); }
+    const m = gold(color), gem = toy(color2, { rough: 0.15 });
+    add(head, geo("crownwall", () => new THREE.CylinderGeometry(0.128, 0.12, 0.05, 10, 1, true)), m, at(0.094));
+    add(head, geo("crownbase", () => new THREE.TorusGeometry(0.121, 0.011, 4, 10)), m, { p: [0, 0.07, 0], r: [Math.PI / 2, 0, 0.314] });
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2, tall = i % 2 ? 0.045 : 0.082, g = new THREE.Group();
+      g.position.set(Math.sin(a) * 0.121, 0.094, Math.cos(a) * 0.121); g.rotation.set(0, a, 0);
+      add(g, plate(`spike${i % 2}`, () => [[-0.038, -0.02], [0.038, -0.02], [0.036, 0.018], [0, tall], [-0.036, 0.018]], 0.013), m, { r: [0.1, 0, 0] });
+      if (i % 2 === 0) { add(g, gemstone(0.013), m, { p: [0, tall + 0.008, 0.009] }); add(g, geo("gem", () => new THREE.OctahedronGeometry(0.018)), gem, { p: [0, 0.006, 0.014], s: [0.9, 1.1, 0.6] }); }
+      head.add(g);
+    }
   } else if (style === "wizard") {
-    add(head, geo("wizcone", () => surface((u, v) => { const a = u * Math.PI * 2, r = 0.115 * (1 - v) ** 0.85 + 0.003 + 0.004 * Math.sin(v * 26) * (1 - v); return [-Math.sin(a) * r + 0.06 * v ** 3, v * 0.3 - 0.05 * v ** 4, -Math.cos(a) * r - 0.09 * v ** 2.4]; }, 48, 44)), c, { p: [0, 0.068, -0.004] });
-    add(head, geo("wizbrim", () => surface((u, v) => { const a = u * Math.PI * 2, r = 0.1 + v * 0.105; return [-Math.sin(a) * r, 0.012 * Math.sin(a * 3 + 1) * v - 0.016 * v * v, -Math.cos(a) * r]; }, 72, 10)), c, { p: [0, 0.07, -0.004] });
-    add(head, geo("wizband", () => surface((u, v) => { const a = u * Math.PI * 2, r = 0.119 - v * 0.008; return [-Math.sin(a) * r, v * 0.024, -Math.cos(a) * r]; }, 48, 3)), c2, { p: [0, 0.074, -0.004] });
-    add(head, box(0.036, 0.03, 0.007, 0.003), metal(shade(color2, 0.05)), { p: [0, 0.087, 0.118] });
+    add(head, drum(0.205, 0.215, 0.016, 12), c, { p: [0, 0.072, -0.004], r: [0.05, 0, 0] });
+    add(head, drum(0.1, 0.128, 0.09, 10), c, at(0.12)); add(head, drum(0.058, 0.099, 0.09, 10), c, { p: [0.006, 0.205, -0.008], r: [-0.12, 0, -0.06] });
+    add(head, drum(0.002, 0.058, 0.13, 10), c, { p: [0.032, 0.3, -0.038], r: [-0.42, 0, -0.34] });
+    add(head, drum(0.125, 0.133, 0.03, 10), c2, at(0.094)); add(head, block(0.052, 0.042, 0.014, 0.004), gold(shade(color2, 0.03)), at(0.095, 0.13)); add(head, block(0.026, 0.018, 0.016, 0.002), toy(shade(color, -0.08)), at(0.095, 0.131));
+    for (const [a, y, r, s] of [[-0.75, 0.155, 0.117, 1], [0.85, 0.185, 0.1, 0.75], [0.1, 0.225, 0.092, 0.7], [2.6, 0.16, 0.116, 1.1], [-2.3, 0.21, 0.09, 0.8]]) { const g = new THREE.Group(); g.position.set(Math.sin(a) * r, y, Math.cos(a) * r - 0.004); g.rotation.y = a; add(g, plate("star", starPoints(0.02), 0.006, 0), c2, { r: [-0.35, 0, a], s }); head.add(g); }
   } else if (style === "headphones") {
-    add(head, geo("band", () => surface((u, v) => { const a = u * Math.PI * 2, b = (v - 0.5) * Math.PI * 1.02; return [Math.sin(b) * (0.124 + 0.006 * Math.cos(a)), 0.02 + Math.cos(b) * (0.128 + 0.006 * Math.cos(a)), Math.sin(a) * 0.014 - 0.004]; }, 16, 60)), plastic(color));
+    for (let i = 0; i < 9; i++) { const b = (i / 8 - 0.5) * Math.PI * 1.02; add(head, block(0.056, 0.02, 0.044, 0.005), i > 2 && i < 6 ? c2 : c, { p: [Math.sin(b) * 0.139, 0.02 + Math.cos(b) * 0.141, -0.002], r: [0, 0, -b] }); }
     for (const s of [-1, 1]) {
-      add(head, cyl(0.041, 0.043, 0.024), plastic(color), { p: [s * 0.122, 0.008, -0.004], r: [0, 0, Math.PI / 2] });
-      add(head, torus(0.03, 0.013), plastic(color2, 0.75), { p: [s * 0.107, 0.008, -0.004], r: [0, Math.PI / 2, 0], s: [1, 1.12, 0.8] });
-      add(head, cyl(0.027, 0.027, 0.004), metal(color2), { p: [s * 0.135, 0.008, -0.004], r: [0, 0, Math.PI / 2] });
+      const side = { r: [0, 0, Math.PI / 2] };
+      add(head, drum(0.05, 0.054, 0.026, 10), toy(shade(color, -0.04)), { p: [s * 0.123, 0.006, -0.002], ...side }); add(head, drum(0.047, 0.047, 0.022, 10), c, { p: [s * 0.146, 0.006, -0.002], ...side });
+      add(head, drum(0.03, 0.03, 0.008, 10), c2, { p: [s * 0.16, 0.006, -0.002], ...side });
     }
   } else if (style === "antenna") {
-    add(head, geo("hoop", () => surface((u, v) => { const a = u * Math.PI * 2, b = (v - 0.5) * Math.PI * 1.05; return [Math.sin(b) * (0.119 + 0.0045 * Math.cos(a)), 0.02 + Math.cos(b) * (0.121 + 0.0045 * Math.cos(a)), Math.sin(a) * 0.007 + 0.01]; }, 12, 50)), metal(color));
-    for (const s of [-1, 1]) {
-      add(head, geo(`stalk${s}`, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.045, 0.132, 0.01], [0.058, 0.2, 0.014], [0.082, 0.25, 0.03]].map(([x, y, z]) => new THREE.Vector3(s * x, y, z))), 24, 0.0028, 8)), metal(color));
-      add(head, ball(0.015), glow(color2), { p: [s * 0.083, 0.258, 0.032] });
-    }
+    for (let i = 0; i < 9; i++) { const b = (i / 8 - 0.5) * Math.PI * 0.95; add(head, block(0.052, 0.016, 0.03, 0.004), c, { p: [Math.sin(b) * 0.13, 0.02 + Math.cos(b) * 0.131, 0.006], r: [0, 0, -b] }); }
+    const ballM = mat(`glowtoy${color2}`, () => new THREE.MeshStandardMaterial({ color: color2, emissive: color2, emissiveIntensity: 0.35, roughness: 0.4, flatShading: true }));
+    for (const s of [-1, 1]) { add(head, drum(0.0075, 0.012, 0.09, 6), c, { p: [s * 0.062, 0.183, 0.008], r: [0.1, 0, s * -0.3] }); add(head, drum(0.0065, 0.0075, 0.06, 6), c, { p: [s * 0.087, 0.248, 0.02], r: [0.3, 0, s * -0.5] }); add(head, gemstone(0.032, 1), ballM, { p: [s * 0.106, 0.292, 0.034] }); }
   } else {
-    add(head, geo("cone", () => surface((u, v) => { const a = u * Math.PI * 2, r = 0.062 * (1 - v) + 0.001; return [-Math.sin(a) * r, v * 0.165, -Math.cos(a) * r]; }, 40, 10)), mat(`cone${color}${color2}`, () => new THREE.MeshStandardMaterial({ map: stripes("cone", color, color2, 4, 0.25), roughness: 0.45, side: THREE.DoubleSide })), { p: [0, 0.114, 0], r: [-0.06, 0, 0] });
-    for (let i = 0; i < 14; i++) add(head, geo("tinsel", () => new THREE.CylinderGeometry(0.0012, 0.0016, 0.04, 5)), metal(color2), { p: [Math.sin(i * 2.4) * 0.008, 0.284, -0.011 + Math.cos(i * 2.4) * 0.008], r: [Math.cos(i * 2.4) * 0.9, 0, -Math.sin(i * 2.4) * 0.9] });
-    add(head, geo("strap", () => surface((u, v) => { const a = u * Math.PI * 2, b = v * Math.PI * 2; return [Math.sin(b) * (0.115 + 0.0015 * Math.cos(a)), MID + Math.cos(b) * 0.115, 0.004 + 0.0015 * Math.sin(a)]; }, 6, 80)), plastic("#f4f4f4"), {});
+    add(head, geo("partycone", () => new THREE.CylinderGeometry(0.002, 0.086, 0.2, 10, 1)), toy(color, { map: stripes("cone", color, color2, 4, 0.25) }), { p: [0, 0.2, 0], r: [-0.06, 0, 0] });
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; add(head, gemstone(0.021), c2, { p: [Math.sin(a) * 0.083, 0.109, Math.cos(a) * 0.083], r: [i, i, 0] }); }
+    add(head, gemstone(0.034, 1), c2, { p: [0, 0.306, -0.006] });
   }
 }
 
@@ -285,37 +278,32 @@ function buildPants(rig, { style, color, color2 }) {
 }
 
 // ---- back ----
-const moved = (parent, z, y = 0) => { const g = new THREE.Group(); g.position.set(0, y, z); parent.add(g); return g; };
-
 function buildBack(chest, { style, color, color2 }) {
+  const c = toy(color), c2 = toy(color2), dark = toy(shade(color, -0.09)), behind = -BODY[2] / 2 - 0.02;
   if (style === "wings") {
-    const feather = geo("feather", () => surface((u, v) => { const w = 0.5 * Math.sin(Math.min(1, v * 1.12 + 0.05) * Math.PI) ** 0.55 * (1 - v * 0.25), x = (u - 0.5) * 2 * w; return [x * 0.15, -v, 0.03 * (1 - (u * 2 - 1) ** 2) - 0.06 * v * v]; }, 8, 20, { closed: false }));
+    // Flat slabs for feathers, long ones at the bottom layer.
+    const feather = (long, wide) => plate(`feather${long},${wide}`, () => [[-wide * 0.35, 0], [wide * 0.35, 0], [wide * 0.5, -long * 0.55], [wide * 0.28, -long * 0.9], [0, -long], [-wide * 0.42, -long * 0.8], [-wide * 0.5, -long * 0.4]], 0.014, 0.003);
     for (const s of [-1, 1]) {
-      const wing = new THREE.Group();
-      wing.position.set(s * 0.05, 0.38, -0.13); wing.rotation.set(0.05, s * 0.42, 0); wing.scale.x = s;
-      add(wing, geo("wingbone", () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [0.12, 0.13, -0.02], [0.28, 0.2, -0.03], [0.45, 0.13, -0.04]].map((p) => new THREE.Vector3(...p))), 40, 0.012, 10)), cloth(shade(color2, -0.05)));
-      const row = (n, len, z, m, squash) => { for (let i = 0; i < n; i++) { const t = i / (n - 1), x = 0.02 + t * 0.44, y = 0.02 + 0.19 * Math.sin(Math.min(1, t * 1.25) * 1.75); add(wing, feather, m, { p: [x, y, z - t * 0.03 - (i % 2) * 0.003], r: [0, 0, 0.08 + t * 1.05], s: [len * squash, len * (0.62 + 0.5 * Math.sin(t * 2.3)), 0.4] }); } };
-      row(15, 0.44, -0.016, cloth(color2), 0.72); row(14, 0.29, -0.004, cloth(color), 0.62); row(13, 0.16, 0.008, cloth(shade(color, 0.03)), 0.5);
+      const wing = new THREE.Group(); wing.position.set(s * 0.05, 0.36, behind - 0.02); wing.rotation.set(0.04, s * 0.38, 0); wing.scale.x = s;
+      for (const [x, y, r, long] of [[0.07, 0.07, 0.72, 0.2], [0.21, 0.165, 0.42, 0.2], [0.37, 0.185, -0.18, 0.19]]) add(wing, block(long, 0.055, 0.05, 0.008), c2, { p: [x, y, 0], r: [0, 0, r] });
+      for (let i = 0; i < 7; i++) { const t = i / 6; add(wing, feather(0.36 + 0.13 * Math.sin(t * 2.4), 0.095), i % 2 ? c2 : toy(shade(color2, -0.07)), { p: [0.03 + t * 0.4, 0.045 + 0.13 * Math.sin(Math.min(1, t * 1.3) * 1.6), -0.02 - (i % 2) * 0.006], r: [0, 0, 0.1 + t * 0.85] }); }
+      for (let i = 0; i < 6; i++) { const t = i / 5; add(wing, feather(0.21, 0.09), i % 2 ? c : toy(shade(color, 0.05)), { p: [0.05 + t * 0.36, 0.06 + 0.125 * Math.sin(Math.min(1, t * 1.3) * 1.6), 0.004 + (i % 2) * 0.005], r: [0, 0, 0.12 + t * 0.75] }); }
       chest.add(wing);
     }
   } else if (style === "cape") {
-    const sheet = (key, z, inset) => geo(key, () => surface((u, v) => { const t = 1 - v, x = (u - 0.5) * 2, w = 0.185 + 0.15 * t ** 0.8 - inset, fold = 0.02 * t * Math.cos(u * Math.PI * 9) + 0.006 * Math.cos(u * 40) * t; return [x * w, 0.545 - t * 1.05, -0.085 - 0.075 * Math.sin(Math.min(1, t * 2.4) * Math.PI / 2) - 0.09 * t * t + fold + z + 0.075 * x * x * (1 - t * 0.5)]; }, 90, 40, { closed: false }));
-    chest = moved(chest, -0.052); add(chest, sheet("cape", 0, 0), cloth(color)); add(chest, sheet("capein", 0.005, 0.004), cloth(color2));
-    add(chest, box(0.4, 0.045, 0.05, 0.02), cloth(color2), { p: [0, 0.54, -0.07] });
-    for (const s of [-1, 1]) { add(chest, box(0.05, 0.02, 0.24, 0.009), cloth(color2), { p: [s * 0.165, 0.558, 0.05] }); add(chest, cyl(0.02, 0.02, 0.01), metal("#d8b65a"), { p: [s * 0.165, 0.535, 0.172], r: [Math.PI / 2, 0, 0] }); }
+    const sheet = (key, off) => geo(key, () => { const g = new THREE.PlaneGeometry(1, 1, 8, 5), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const u = p.getX(i) * 2, t = 0.5 - p.getY(i), fold = (Math.round((p.getX(i) + 0.5) * 8) % 2 ? 0.016 : -0.016) * (0.25 + t); p.setXYZ(i, u * (0.185 + 0.125 * t), BODY[1] - 0.012 - t * 1.0, behind - 0.026 - 0.15 * t ** 1.4 + fold + off); } g.computeVertexNormals(); return g; });
+    add(chest, sheet("capeback", 0), c); add(chest, sheet("capefront", 0.012), c2);
+    add(chest, block(0.42, 0.05, 0.06, 0.01), c2, { p: [0, BODY[1] - 0.004, behind + 0.004] });
+    for (const s of [-1, 1]) { add(chest, block(0.06, 0.028, 0.27, 0.006), c2, { p: [s * 0.16, BODY[1] + 0.018, 0.008] }); add(chest, drum(0.028, 0.028, 0.016, 8), gold("#e0b64a"), { p: [s * 0.16, BODY[1] - 0.02, BODY[2] / 2 + 0.024], r: [Math.PI / 2, 0, 0] }); }
   } else {
-    const m = cloth(color), dark = cloth(shade(color, -0.08)), t = cloth(color2);
-    const body = chest; chest = moved(chest, -0.028, 0.07);
-    add(chest, box(0.25, 0.36, 0.12, 0.045), m, { p: [0, 0.2, -0.17] });
-    add(chest, box(0.258, 0.13, 0.13, 0.045), dark, { p: [0, 0.335, -0.17] });
-    add(chest, box(0.19, 0.15, 0.05, 0.02), t, { p: [0, 0.12, -0.235] });
-    add(chest, box(0.165, 0.008, 0.054, 0.003), metal("#d5d9df"), { p: [0, 0.175, -0.2365] });
+    const z = behind - 0.055;
+    add(chest, block(0.29, 0.36, 0.13, 0.014), c, { p: [0, 0.29, z] }); add(chest, block(0.31, 0.12, 0.15, 0.014), dark, { p: [0, 0.43, z - 0.003] });
+    add(chest, block(0.21, 0.15, 0.06, 0.01), c2, { p: [0, 0.215, z - 0.09] }); add(chest, block(0.215, 0.034, 0.064, 0.006), toy(shade(color2, -0.1)), { p: [0, 0.28, z - 0.09] }); add(chest, block(0.036, 0.05, 0.016, 0.003), gold("#d8dbe0"), { p: [0, 0.262, z - 0.124] });
+    add(chest, drum(0.052, 0.052, 0.34, 10), c2, { p: [0, 0.535, z + 0.004], r: [0, 0, Math.PI / 2] }); for (const s of [-1, 1]) add(chest, block(0.022, 0.118, 0.118, 0.004), dark, { p: [s * 0.1, 0.532, z + 0.004] });
     for (const s of [-1, 1]) {
-      add(chest, box(0.05, 0.15, 0.08, 0.02), dark, { p: [s * 0.138, 0.11, -0.17] });
-      add(body, box(0.045, 0.4, 0.014, 0.006), dark, { p: [s * 0.12, 0.35, BODY[2] / 2 + 0.024] }); add(body, box(0.045, 0.014, 0.28, 0.006), dark, { p: [s * 0.12, 0.558, 0] });
-      add(body, box(0.055, 0.03, 0.012, 0.004), metal("#d5d9df"), { p: [s * 0.12, 0.33, BODY[2] / 2 + 0.03] });
+      add(chest, block(0.052, 0.15, 0.09, 0.008), dark, { p: [s * 0.165, 0.215, z] });
+      add(chest, block(0.052, 0.36, 0.02, 0.004), dark, { p: [s * 0.125, 0.37, BODY[2] / 2 + 0.022] }); add(chest, block(0.052, 0.02, 0.29, 0.004), dark, { p: [s * 0.125, BODY[1] + 0.02, -0.004] }); add(chest, block(0.062, 0.034, 0.028, 0.004), gold("#d8dbe0"), { p: [s * 0.125, 0.33, BODY[2] / 2 + 0.024] });
     }
-    add(chest, torus(0.03, 0.006, Math.PI), t, { p: [0, 0.395, -0.17] });
   }
 }
 

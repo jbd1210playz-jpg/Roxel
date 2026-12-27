@@ -24,7 +24,7 @@ export default function Adjuster({ item, worn, skin, stage }) {
   const name = TOOLS.find(([key]) => key === tool)[1];
 
   return (
-    <div className="fixed inset-0 top-[42px] md:left-[175px] z-40 overflow-hidden" style={backgroundStyle(stage || "studio")}>
+    <div className="fixed inset-0 top-[40px] md:left-[175px] z-40 overflow-hidden" style={backgroundStyle(stage || "studio")}>
       <Avatar3D skin={skin} items={worn.map((w) => (w.id === item.id ? { ...w, adjust } : w))} aside wave={false} className="!absolute inset-0" label="Your avatar" />
       <div className="absolute top-0 inset-x-0 flex items-center p-4 pointer-events-none">
         <Link href="/my/avatar" aria-label="Back" className="pointer-events-auto text-xl px-3"><FontAwesomeIcon icon={faArrowLeft} /></Link>

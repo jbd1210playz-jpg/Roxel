@@ -17,7 +17,7 @@ const KEYS = { KeyW: ["y", 1], ArrowUp: ["y", 1], KeyS: ["y", -1], ArrowDown: ["
 const keyName = (code) => code.replace(/^Key|^Digit/, "").replace(/^Arrow(.*)$/, "$1").replace("ShiftLeft", "LeftShift").replace("ControlLeft", "LeftControl").replace("Enter", "Return");
 
 // inside = running in the Studio, which has its own buttons and output.
-export default function Player({ experience, look, back, signedIn, inside = false, onLog = () => {} }) {
+export default function Player({ experience, look, back, signedIn, inside = false, control, onLog = () => {} }) {
   const router = useRouter();
   const holder = useRef(null), run = useRef(null), counted = useRef(false);
   const [round, setRound] = useState(0);
@@ -57,11 +57,11 @@ export default function Player({ experience, look, back, signedIn, inside = fals
     setHud({}); setBest(null); setMenu(false);
     import("@/app/_roxel/game/engine").then(({ startGame }) => startGame({ holder: holder.current, ...start.current, onHud: setHud, cancelled: () => gone, onLog: (...a) => logger.current(...a) })).then((game) => {
       if (!game) return;
-      run.current = game;
+      run.current = game; if (control) control.current = game;
       if (process.env.NODE_ENV !== "production" || window.location.hash === "#test") window.roxelGame = run.current;
     }).catch((error) => { console.error("Could not start the game:", error.message); setFailed(true); });
-    return () => { gone = true; run.current?.stop(); run.current = null; };
-  }, [round]);
+    return () => { gone = true; run.current?.stop(); run.current = null; if (control) control.current = null; };
+  }, [round, control]);
 
   useEffect(() => {
     const held = new Set();
@@ -128,8 +128,8 @@ export default function Player({ experience, look, back, signedIn, inside = fals
   return (
     <div className={`${inside ? "absolute" : "fixed z-[60]"} inset-0 bg-black select-none overflow-hidden touch-none`} data-game>
       <div ref={holder} className="absolute inset-0 [&>canvas]:block" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onWheel={zoom} onContextMenu={(e) => e.preventDefault()} />
-      {!hud.goal && !hud.ready && !failed && <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191b1d]"><div className="text-2xl font-bold">{experience.name}</div><div className="text-gray-400 mt-2">Loading…</div></div>}
-      {failed && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#191b1d] p-6 text-center"><div>This device couldn&apos;t start 3D graphics.</div><button type="button" className={button.outline} onClick={() => router.push(back)}>Go back</button></div>}
+      {!hud.goal && !hud.ready && !failed && <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191a1f]"><div className="text-2xl font-bold">{experience.name}</div><div className="text-gray-400 mt-2">Loading…</div></div>}
+      {failed && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#191a1f] p-6 text-center"><div>This device couldn&apos;t start 3D graphics.</div><button type="button" className={button.outline} onClick={() => router.push(back)}>Go back</button></div>}
 
       <div className="absolute top-0 inset-x-0 p-3 pt-[max(12px,env(safe-area-inset-top))] flex items-start gap-2.5 pointer-events-none">
         {!inside && (

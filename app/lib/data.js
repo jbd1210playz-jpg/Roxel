@@ -17,7 +17,7 @@ const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin
   COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
     'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust,
     'price', i.price, 'on_sale', i.on_sale, 'limited', i.limited) ORDER BY i.type)
-    FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
+    FROM equipped q JOIN items i ON i.id = q.item_id AND NOT i.removed JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
 const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.username AS creator_username, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
   (SELECT count(*)::int FROM presence p WHERE p.experience_id = e.id AND p.seen > now() - interval '25 seconds') AS active,
@@ -57,7 +57,7 @@ export const getProfile = cache(async (id) => {
       (SELECT count(*)::int FROM follows WHERE followed_id = u.id) AS followers,
       (SELECT count(*)::int FROM follows WHERE follower_id = u.id) AS following,
       u.is_owner, COALESCE(u.last_seen > now() - interval '5 minutes', false) AS online,
-      (SELECT COALESCE(sum(i.price), 0)::int FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = u.id AND i.limited IS NOT NULL) AS rap,
+      (SELECT COALESCE(sum(i.price), 0)::int FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = u.id AND i.limited IS NOT NULL AND NOT i.removed) AS rap,
       (SELECT COALESCE(sum(visits), 0)::int FROM experiences WHERE creator_id = u.id AND is_public) AS place_visits
     FROM users u WHERE u.id = $1`, [id]);
   return user ?? null;
@@ -109,7 +109,7 @@ export async function searchItems({ keyword, type, creator, min, max, sort, offS
       AND ($5::int IS NULL OR i.price <= $5)
       AND ($6::boolean OR i.on_sale)
       AND ($8::text IS NULL OR i.style = $8)
-      AND (NOT $9::boolean OR i.limited IS NOT NULL) AND i.avatar_key IS NULL
+      AND (NOT $9::boolean OR i.limited IS NOT NULL) AND i.avatar_key IS NULL AND NOT i.removed
     ORDER BY ${ITEM_SORTS[sort] ?? ITEM_SORTS.relevance}
     LIMIT ${PAGE} OFFSET $7`,
   [like(keyword), type || null, like(creator), min ?? null, max ?? null, Boolean(offSale), (page - 1) * PAGE, style || null, Boolean(limited)]);
@@ -121,21 +121,21 @@ export async function getItem(id, viewerId = null) {
       (SELECT count(*)::int FROM item_favorites f WHERE f.item_id = i.id) AS favorites,
       EXISTS (SELECT 1 FROM item_favorites f WHERE f.item_id = i.id AND f.user_id = $2) AS favorited,
       EXISTS (SELECT 1 FROM inventory v WHERE v.item_id = i.id AND v.user_id = $2) AS owned
-    FROM items i JOIN users c ON c.id = i.creator_id WHERE i.id = $1`, [id, viewerId]);
+    FROM items i JOIN users c ON c.id = i.creator_id WHERE i.id = $1 AND NOT i.removed`, [id, viewerId]);
   return item ?? null;
 }
 
 export async function getInventory(userId) {
   return db()(`SELECT ${ITEM_FIELDS}, v.acquired_at FROM inventory v
     JOIN items i ON i.id = v.item_id JOIN users c ON c.id = i.creator_id
-    WHERE v.user_id = $1 ORDER BY v.acquired_at DESC, i.id DESC`, [userId]);
+    WHERE v.user_id = $1 AND NOT i.removed ORDER BY v.acquired_at DESC, i.id DESC`, [userId]);
 }
 
 // Limited items someone owns, for the trade page.
 export const getTradable = (userId) => db()`
   SELECT i.id, i.name, i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, i.icon_id, i.price, i.limited, v.serial
   FROM inventory v JOIN items i ON i.id = v.item_id
-  WHERE v.user_id = ${userId} AND i.limited IS NOT NULL AND v.serial IS NOT NULL ORDER BY i.price DESC, i.id LIMIT 500`;
+  WHERE v.user_id = ${userId} AND i.limited IS NOT NULL AND NOT i.removed AND v.serial IS NOT NULL ORDER BY i.price DESC, i.id LIMIT 500`;
 
 const TRADE_BOXES = {
   inbound: "t.recipient_id = $1 AND t.status = 'pending'", outbound: "t.sender_id = $1 AND t.status = 'pending'",
@@ -165,21 +165,23 @@ export const getOutfits = (userId) => db()`
   SELECT o.id, o.name, o.skin_color, COALESCE((
     SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2,
       'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust))
-    FROM items i JOIN inventory v ON v.item_id = i.id AND v.user_id = o.user_id WHERE i.id = ANY(o.item_ids)), '[]'::json) AS items
+    FROM items i JOIN inventory v ON v.item_id = i.id AND v.user_id = o.user_id WHERE i.id = ANY(o.item_ids) AND NOT i.removed), '[]'::json) AS items
   FROM outfits o WHERE o.user_id = ${userId} ORDER BY o.id DESC`;
 
 export const getAvatars = (userId = 0) => db()`
   SELECT a.id, a.name, a.description, a.price, a.skin_color, a.active, a.item_ids, o.user_id IS NOT NULL AS owned,
     (SELECT count(*)::int FROM avatar_owners n WHERE n.avatar_id = a.id) AS owners,
     COALESCE((SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2,
-      'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id)) FROM items i WHERE i.id = ANY(a.item_ids)), '[]'::json) AS items
+      'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id)) FROM items i WHERE i.id = ANY(a.item_ids) AND NOT i.removed), '[]'::json) AS items
   FROM avatars a LEFT JOIN avatar_owners o ON o.avatar_id = a.id AND o.user_id = ${userId}
   WHERE a.active OR o.user_id IS NOT NULL OR ${userId} = 0 ORDER BY a.active DESC, a.place, a.id`;
+// What people wear before they pick anything (avatars/default.json).
+export const getDefaultLook = async () => { const a = (await getAvatars(-1).catch(() => [])).find((x) => x.id === "default"); return { skin: a?.skin_color ?? "#e8b48c", items: a?.items ?? [] }; };
 export const getAvatarProblems = async () => (await db()`SELECT value FROM settings WHERE key = 'avatars'`)[0]?.value ?? null;
 
 export const getFavoriteItems = (userId) => db()(`SELECT ${ITEM_FIELDS} FROM item_favorites f
   JOIN items i ON i.id = f.item_id JOIN users c ON c.id = i.creator_id
-  WHERE f.user_id = $1 ORDER BY f.created_at DESC LIMIT 100`, [userId]);
+  WHERE f.user_id = $1 AND NOT i.removed ORDER BY f.created_at DESC LIMIT 100`, [userId]);
 
 export const getFavoriteExperiences = (userId, limit = 100) => db()(`SELECT ${EXPERIENCE_FIELDS} FROM experience_favorites v
   JOIN experiences e ON e.id = v.experience_id JOIN users c ON c.id = e.creator_id
@@ -313,7 +315,7 @@ export async function getNews(userId) {
   return row;
 }
 export const getDrops = () => db()(`SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
-  WHERE i.limited IS NOT NULL ORDER BY (i.on_sale AND i.minted < i.limited) DESC, i.created_at DESC, i.id DESC LIMIT 60`);
+  WHERE i.limited IS NOT NULL AND NOT i.removed ORDER BY (i.on_sale AND i.minted < i.limited) DESC, i.created_at DESC, i.id DESC LIMIT 60`);
 export async function getCalendar(userId) {
   const [row] = await db()`SELECT to_char(today, 'YYYY-MM-DD') AS today, COALESCE((SELECT json_agg(extract(day FROM c.day)::int) FROM calendar_claims c
     WHERE c.user_id = ${userId} AND date_trunc('month', c.day) = date_trunc('month', today)), '[]'::json) AS claimed FROM (SELECT (now() AT TIME ZONE 'utc')::date AS today) d`;
@@ -336,7 +338,7 @@ export async function getAdminData({ tab, keyword, page }) {
     (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM users WHERE is_verified) AS verified,
     (SELECT count(*)::int FROM users WHERE last_seen > now() - interval '5 minutes') AS online,
     (SELECT count(*)::int FROM users WHERE is_admin) AS staff,
-    (SELECT count(*)::int FROM items) AS items, (SELECT count(*)::int FROM items WHERE on_sale) AS on_sale,
+    (SELECT count(*)::int FROM items WHERE NOT removed) AS items, (SELECT count(*)::int FROM items WHERE on_sale) AS on_sale,
     (SELECT count(*)::int FROM transactions WHERE kind = 'purchase') AS purchases,
     (SELECT count(*)::int FROM experiences) AS experiences, (SELECT count(*)::int FROM experiences WHERE is_public) AS public,
     (SELECT count(*)::int FROM groups) AS groups, (SELECT count(*)::int FROM groups WHERE is_verified) AS verified_groups,
@@ -371,7 +373,7 @@ export async function getAccount(id) {
       (SELECT count(*)::int FROM friendships WHERE accepted AND u.id IN (requester_id, addressee_id)) AS friends FROM users u WHERE u.id = $1`, [id]);
   if (!user) return null;
   const [inventory, transactions, groups, experiences, reports, log] = await Promise.all([
-    sql(`SELECT i.id, i.name, i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, i.icon_id, i.limited, v.serial FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = $1 ORDER BY v.acquired_at DESC, i.id DESC LIMIT 200`, [id]),
+    sql(`SELECT i.id, i.name, i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, i.icon_id, i.limited, v.serial FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = $1 AND NOT i.removed ORDER BY v.acquired_at DESC, i.id DESC LIMIT 200`, [id]),
     sql`SELECT t.id, t.kind, t.amount, t.note, t.created_at, i.name AS item_name FROM transactions t LEFT JOIN items i ON i.id = t.item_id WHERE t.user_id = ${id} ORDER BY t.id DESC LIMIT 25`,
     sql`SELECT g.id, g.name, g.owner_id = ${id} AS owner FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ${id} AND NOT m.pending ORDER BY g.name LIMIT 100`,
     sql`SELECT id, name, is_public, visits FROM experiences WHERE creator_id = ${id} ORDER BY id DESC LIMIT 100`,

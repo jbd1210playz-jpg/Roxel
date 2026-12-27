@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import FriendButtons from "@/app/_roxel/FriendButtons";
-import { Empty, UserCard } from "@/app/_roxel/cards";
+import { Empty, PersonCard } from "@/app/_roxel/cards";
 import { getMe, getPeople, getProfile, toId } from "@/app/lib/data";
 
 export const metadata = { title: "Friends" };
@@ -18,7 +18,7 @@ export default async function FriendsPage({ params }) {
   const people = await getPeople(user.id, kind);
 
   return (
-    <div className="px-6 pt-5 max-w-5xl mx-auto">
+    <div className="px-4 pt-6 max-w-[970px] mx-auto">
       <h1 className="font-black text-3xl mb-4">{mine ? "My Friends" : <><Link href={`/users/${user.id}/profile`}>{user.display_name}</Link>&apos;s Friends</>}</h1>
       <div className="section flex font-medium text-center mb-5">
         {Object.entries(TABS).filter(([key]) => key !== "requests" || mine).map(([key, name]) => (
@@ -26,11 +26,11 @@ export default async function FriendsPage({ params }) {
         ))}
       </div>
       {people.length === 0 && <Empty>{kind === "requests" ? "No friend requests right now." : "Nobody here yet."}</Empty>}
-      <div className="flex flex-wrap gap-6">
+      <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {people.map((person) => (
-          <UserCard key={person.id} user={person}>
+          <PersonCard key={person.id} user={person}>
             {mine && kind === "requests" && <FriendButtons compact userId={person.id} friendship="received" />}
-          </UserCard>
+          </PersonCard>
         ))}
       </div>
     </div>

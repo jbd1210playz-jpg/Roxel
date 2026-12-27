@@ -13,7 +13,7 @@ export default async function AccountPage({ params }) {
   if (!user) notFound();
   const locked = !me.is_owner && user.id !== me.id && (user.is_admin || user.is_owner);
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0e12] overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-[#121215] overflow-y-auto">
       <div className="max-w-6xl mx-auto p-5 md:p-8">
         <Link href="/admin?tab=users" className="text-gray-300">‹ All users</Link>
         <Account user={me.is_owner ? user : { ...user, email: null }} founder={me.is_owner} self={user.id === me.id} locked={locked} />

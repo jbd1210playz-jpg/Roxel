@@ -381,6 +381,9 @@ const schema = [
     PRIMARY KEY (user_id, avatar_id)
   )`,
 
+  // Items taken out of Roxel: hidden everywhere, but still in the database. Putting one back on sale in the admin panel brings it back.
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS removed boolean NOT NULL DEFAULT false`,
+
   // Account tools for admins, and a record of who used them.
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_until timestamptz`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason text NOT NULL DEFAULT ''`,
@@ -547,6 +550,13 @@ await sql`
   INSERT INTO follows (follower_id, followed_id)
   VALUES (${nova}, ${roxel}), (${kit}, ${roxel}), (${juno}, ${roxel}), (${kit}, ${nova})
   ON CONFLICT DO NOTHING`;
+
+// Once: take the built-in hats, hair, glasses and back items out of Roxel. Uploaded ones (with their own mesh) aren't touched.
+const [cleared] = await sql`INSERT INTO settings (key, value) VALUES ('accessories_removed', to_jsonb(now())) ON CONFLICT DO NOTHING RETURNING key`;
+if (cleared) {
+  const gone = await sql`UPDATE items SET removed = true, on_sale = false WHERE type IN ('hat','hair','glasses','back') AND mesh_id IS NULL AND NOT removed RETURNING id`;
+  console.log(`${gone.length} built-in accessories removed.`);
+}
 
 // A problem here never stops the site from building. Admin > Avatars shows what went wrong.
 try {

@@ -48,7 +48,19 @@ export async function POST(request) {
               .catch((error) => console.error("Invite reward failed:", error.message));
         }
 
-        // Free starter clothes. The gender choice only picks between two looks and isn't stored.
+        // The look new players start with comes from avatars/default.json.
+        const start = await sql`SELECT id, skin_color, item_ids FROM avatars WHERE id = ANY(${[look === 'b' ? 'default-2' : 'default', 'default']}) AND active ORDER BY id = ${look === 'b' ? 'default-2' : 'default'} DESC LIMIT 1`.catch(() => []);
+        if (start.length) {
+            await sql.transaction([
+                sql`UPDATE users SET skin_color = ${start[0].skin_color} WHERE id = ${resp[0].id}`,
+                sql`INSERT INTO avatar_owners (user_id, avatar_id) VALUES (${resp[0].id}, ${start[0].id})`,
+                sql`INSERT INTO inventory (user_id, item_id) SELECT ${resp[0].id}::int, id FROM items WHERE id = ANY(${start[0].item_ids})`,
+                sql`INSERT INTO equipped (user_id, slot, item_id) SELECT ${resp[0].id}::int, type, id FROM items WHERE id = ANY(${start[0].item_ids}) ON CONFLICT DO NOTHING`,
+            ]).catch((error) => console.error("Default avatar failed:", error.message));
+            return new Response(JSON.stringify(resp), { status: 200 });
+        }
+
+        // Without that file: free starter clothes. The gender choice only picks between two looks and isn't stored.
         const starter = ['Plain Tee', 'Blue Jeans', 'Friendly Smile', look === 'b' ? 'Everyday Cap' : 'Neat Bob'];
         await sql`WITH free AS (
             SELECT DISTINCT ON (name) id, type FROM items WHERE price = 0 AND name = ANY(${starter}) ORDER BY name, id

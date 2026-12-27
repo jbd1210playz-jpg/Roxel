@@ -9,6 +9,9 @@ export const ITEM_TYPES = {
   back: { label: "Back", one: "Back accessory", styles: ["wings", "cape", "backpack"] },
 };
 
+// What people can design on the Create page. Hats, hair, glasses and back items are uploaded as meshes instead.
+export const MADE_HERE = ["shirt", "pants", "face"];
+
 // What the figure needs to draw an item.
 export const drawable = ({ type, style, color, color2, mesh_id, texture_id, icon_id, adjust }) => ({ type, style, color, color2, ...(mesh_id && { mesh_id, texture_id, icon_id }), ...(adjust && { adjust }) });
 export const adjustable = (item) => ["hat", "hair", "glasses", "back"].includes(item.type) || (item.type === "face" && Boolean(item.mesh_id));

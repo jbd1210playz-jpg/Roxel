@@ -7,7 +7,7 @@ import { canSeeInventory, db, getFriendsForInvite, getMe, getProfile } from "./d
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { cleanChat } from "./chat";
 import { cleanPlace } from "../_roxel/studio/tree";
-import { DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS } from "./catalog";
+import { MADE_HERE, DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -274,7 +274,7 @@ export async function savePlace(input) { return place(input); }
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a color.");
 const itemSchema = z.object({
   id: id.optional(), name, description, onSale: z.boolean(),
-  type: z.enum(Object.keys(ITEM_TYPES)), style: z.string(), color, color2: color,
+  type: z.enum(MADE_HERE), style: z.string(), color, color2: color,
   price: z.coerce.number().int("Price must be a whole number.").min(0, "Price can't be negative.").max(1000000, "Price can be up to 1,000,000."),
 }).refine((i) => ITEM_TYPES[i.type].styles.includes(i.style), "Pick a style.");
 const item = action(itemSchema, async (me, i, sql) => {
@@ -721,7 +721,7 @@ export async function adminVerifyGroup(input) { return verifyGroup(input); }
 
 const listing = action(z.object({ kind: z.enum(["item", "experience"]), id, on: z.boolean() }),
   async (me, { kind, id: target, on }, sql) => {
-    if (kind === "item") await sql`UPDATE items SET on_sale = ${on} WHERE id = ${target}`;
+    if (kind === "item") await sql`UPDATE items SET on_sale = ${on}, removed = removed AND NOT ${on}::boolean WHERE id = ${target}`;
     else await sql`UPDATE experiences SET is_public = ${on} WHERE id = ${target}`;
   }, { admin: true });
 export async function adminSetListing(input) { return listing(input); }

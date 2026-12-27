@@ -16,7 +16,7 @@ export default function AvatarList({ avatars, state }) {
       )}
       <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-4">
         {avatars.map((a) => (
-          <div key={a.id} className={`bg-[#15161a] border border-[#26282e] rounded-2xl p-3 ${a.active ? "" : "opacity-50"}`}>
+          <div key={a.id} className={`bg-[#191a1f] border border-[#2a2c35] rounded-2xl p-3 ${a.active ? "" : "opacity-50"}`}>
             <Avatar skin={a.skin_color} items={a.items} className="w-full aspect-square" label={a.name} />
             <div className="font-bold mt-2 truncate">{a.name}</div>
             <div className="text-sm text-gray-400 truncate">{a.id}</div>

@@ -26,14 +26,14 @@ function Inventory({ title, placeholder, items, picked, taken, onPick }) {
   const found = items.filter((i) => i.name.toLowerCase().includes(text.trim().toLowerCase()) && (!type || i.type === type) && (!low || i.price >= Number(low)) && (!high || i.price <= Number(high)));
   const inTab = (key) => found.filter((i) => !TABS[key] || TABS[key].includes(i.type));
   const shown = inTab(tab).sort(SORTS[sort][1]), pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
-  const turn = "w-7 h-7 rounded-md bg-[#1d1e21] disabled:text-gray-600";
+  const turn = "w-7 h-7 rounded-md bg-[#272930] disabled:text-gray-600";
   return (
     <section>
       <h2 className="font-bold mb-2">{title}</h2>
       <div className="flex flex-wrap gap-2">
         <label className={`${box} flex-1 min-w-[180px] flex items-center gap-2 px-3 text-gray-400`}><FontAwesomeIcon icon={faMagnifyingGlass} /><input value={text} onChange={change(setText)} placeholder={placeholder} aria-label={placeholder} className="bg-transparent outline-none flex-1 min-w-0 text-white placeholder:text-gray-500" /></label>
-        <select aria-label="Item type" value={type} onChange={change(setType)} className={`${box} px-2 w-[114px] [&>option]:bg-[#1d1e21]`}><option value="">All Items</option>{Object.entries(ITEM_TYPES).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}</select>
-        <label className={`${box} flex items-center gap-2 pl-3`}><FontAwesomeIcon icon={faArrowDownWideShort} className="text-gray-400" /><select aria-label="Sort" value={sort} onChange={change(setSort)} className="bg-transparent outline-none h-full pr-1 [&>option]:bg-[#1d1e21]">{Object.entries(SORTS).map(([key, [name]]) => <option key={key} value={key}>{name}</option>)}</select></label>
+        <select aria-label="Item type" value={type} onChange={change(setType)} className={`${box} px-2 w-[114px] [&>option]:bg-[#272930]`}><option value="">All Items</option>{Object.entries(ITEM_TYPES).map(([key, t]) => <option key={key} value={key}>{t.label}</option>)}</select>
+        <label className={`${box} flex items-center gap-2 pl-3`}><FontAwesomeIcon icon={faArrowDownWideShort} className="text-gray-400" /><select aria-label="Sort" value={sort} onChange={change(setSort)} className="bg-transparent outline-none h-full pr-1 [&>option]:bg-[#272930]">{Object.entries(SORTS).map(([key, [name]]) => <option key={key} value={key}>{name}</option>)}</select></label>
         <button type="button" aria-label="More filters" aria-expanded={more} onClick={() => setMore(!more)} className={`${box} w-8 ${more ? "bg-white bg-opacity-10" : ""}`}><FontAwesomeIcon icon={faBarsStaggered} /></button>
       </div>
       {more && <div className="flex gap-2 mt-2">{[["Lowest value", low, setLow], ["Highest value", high, setHigh]].map(([name, value, set]) => <input key={name} type="number" min={0} value={value} onChange={change(set)} placeholder={name} aria-label={name} className={`${box} px-3 w-36 placeholder:text-gray-500`} />)}</div>}

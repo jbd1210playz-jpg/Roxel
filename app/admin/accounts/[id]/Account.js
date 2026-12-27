@@ -9,8 +9,8 @@ import { commas, shortDate } from "@/app/lib/catalog";
 import { adminAccountItem, adminAdjustRox, adminEditAccount, adminGivePlus, adminSetFlag, adminSetPassword, adminSuspend } from "@/app/lib/roxel-actions";
 
 // The admin panel keeps its own dark look, whatever color the site is set to.
-const input = `${plainInput} !bg-[#0a0b0e] !border-[#3a3d46]`;
-const box = "bg-[#15161a] border border-[#26282e] rounded-2xl p-5";
+const input = `${plainInput} !bg-[#121215] !border-[#363a46]`;
+const box = "bg-[#191a1f] border border-[#2a2c35] rounded-2xl p-5";
 const small = "!py-1.5 whitespace-nowrap disabled:opacity-50";
 const time = (d) => new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" });
 const Card = ({ title, children, className = "" }) => <section className={`${box} ${className}`}><h2 className="font-bold text-lg mb-3">{title}</h2>{children}</section>;
@@ -36,7 +36,7 @@ export default function Account({ user, founder, self, locked }) {
       <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-3">
         {user.inventory.map((i) => (
           <div key={i.id} className="min-w-0">
-            <Link href={itemHref(i)}><ItemArt item={i} className="w-full aspect-square bg-[#1f2127] rounded-lg p-2" /><span className="text-xs font-medium block truncate mt-1">{i.name}</span></Link>
+            <Link href={itemHref(i)}><ItemArt item={i} className="w-full aspect-square bg-[#2a2c35] rounded-lg p-2" /><span className="text-xs font-medium block truncate mt-1">{i.name}</span></Link>
             {i.serial ? <span className="text-xs text-gray-400">#{commas(i.serial)} of {commas(i.limited)}</span> : !locked && <button type="button" disabled={pending} className="text-xs text-red-400 hover:underline" aria-label={`Remove ${i.name}`} onClick={() => run(() => adminAccountItem({ userId: id, item: String(i.id), give: false }))}>Remove</button>}
           </div>
         ))}
@@ -51,7 +51,7 @@ export default function Account({ user, founder, self, locked }) {
   return (
     <>
       <div className={`${box} mt-4 flex flex-col sm:flex-row gap-5 sm:items-center`}>
-        <Avatar skin={user.skin_color} items={user.worn} view="full" className="w-36 h-36 shrink-0 bg-[#1f2127] rounded-xl" label={`${user.username}'s avatar`} />
+        <Avatar skin={user.skin_color} items={user.worn} view="full" className="w-36 h-36 shrink-0 bg-[#2a2c35] rounded-xl" label={`${user.username}'s avatar`} />
         <div className="min-w-0 flex-1">
           <h1 className="text-3xl font-black break-words">{user.display_name}{user.is_verified && <span className="icon-verified-small ml-2" title="Verified" />}</h1>
           <div className="text-gray-400">@{user.username} · ID {id} · {user.is_owner ? "Founder" : user.is_admin ? "Admin" : "Member"}</div>
@@ -73,7 +73,7 @@ export default function Account({ user, founder, self, locked }) {
               <label className="flex items-center gap-2"><input type="checkbox" name="chat" defaultChecked={user.can_chat} />Can use chat in games <span className="text-sm text-gray-400">(off by default for under-13s)</span></label>
               <button className={`${button.primary} w-fit`}>Save Details</button>
             </Tool>
-            <div className="border-t border-[#26282e] mt-4 pt-4 flex flex-wrap gap-2">
+            <div className="border-t border-[#2a2c35] mt-4 pt-4 flex flex-wrap gap-2">
               <button type="button" disabled={pending} aria-pressed={user.is_verified} className={user.is_verified ? button.chipOn : button.chip} onClick={() => run(() => adminSetFlag({ userId: id, field: "verified", on: !user.is_verified }))}>{user.is_verified ? "Verified" : "Verify"}</button>
               {founder && !self && !user.is_owner && <button type="button" disabled={pending} aria-pressed={user.is_admin} className={user.is_admin ? button.chipOn : button.chip} onClick={() => run(() => adminSetFlag({ userId: id, field: "admin", on: !user.is_admin }))}>{user.is_admin ? "Admin" : "Make Admin"}</button>}
             </div>
@@ -114,4 +114,4 @@ export default function Account({ user, founder, self, locked }) {
   );
 }
 
-const Rows = ({ rows }) => <div className="overflow-x-auto"><table className="w-full text-left text-sm"><tbody>{rows.map(([key, ...cells]) => <tr key={key} className="border-t border-[#26282e] first:border-0">{cells.map((c, i) => <td key={i} className="py-2 pr-4 align-top">{c}</td>)}</tr>)}</tbody></table></div>;
+const Rows = ({ rows }) => <div className="overflow-x-auto"><table className="w-full text-left text-sm"><tbody>{rows.map(([key, ...cells]) => <tr key={key} className="border-t border-[#2a2c35] first:border-0">{cells.map((c, i) => <td key={i} className="py-2 pr-4 align-top">{c}</td>)}</tr>)}</tbody></table></div>;

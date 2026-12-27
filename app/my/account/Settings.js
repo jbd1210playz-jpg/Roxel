@@ -37,7 +37,7 @@ function Appearance({ me }) {
   const set = (key) => (value) => { setSaved(false); setLook({ ...look, [key]: value }); };
   return (
     <div>
-      <div className="rounded-lg overflow-hidden border border-gray-600 mb-5 bg-[#232527] p-3" style={{ ...backgroundStyle(look.site, { dim: true }), ...accentStyle(look.accent) }} data-accent={look.accent ? "" : undefined}>
+      <div className="rounded-lg overflow-hidden border border-gray-600 mb-5 bg-[#121215] p-3" style={{ ...backgroundStyle(look.site, { dim: true }), ...accentStyle(look.accent) }} data-accent={look.accent ? "" : undefined}>
         <div className="text-xs text-gray-300 mb-2">Preview</div>
         <div className="rounded-md p-3 flex items-center gap-3 border" style={{ ...tint.vars, background: "var(--pf-hero)", borderColor: "var(--pf-line)", ...backgroundStyle(look.banner || look.stage) }}>
           <span className="w-14 h-14 rounded-full" style={{ backgroundColor: "var(--pf-face)" }} />
@@ -70,17 +70,17 @@ export default function Settings({ me }) {
   }, []);
 
   return (
-    <div className="px-6 pt-5 max-w-5xl mx-auto">
+    <div className="px-4 pt-6 max-w-[970px] mx-auto">
       <h1 className="font-black text-3xl mb-4">My Settings</h1>
-      <div className="flex flex-col md:flex-row gap-6">
-        <div className="md:w-56 shrink-0 section h-fit" role="tablist">
+      <div className="flex flex-col md:flex-row gap-4">
+        <div className="side-tabs section" role="tablist">
           {Object.entries(TABS).map(([key, name]) => (
             <a key={key} href={`#/${key}`} role="tab" aria-selected={tab === key}
-              className={`block px-4 py-3 font-medium hover:no-underline ${tab === key ? "bg-white bg-opacity-10 border-l-4 border-white" : "border-l-4 border-transparent hover:bg-white hover:bg-opacity-5"}`}>{name}</a>
+              >{name}</a>
           ))}
         </div>
         <div className="flex-1 section p-5">
-          <h2 className="text-xl font-bold border-b border-gray-500 pb-3 mb-4">{TABS[tab]}</h2>
+          <h2 className="text-xl font-bold mb-4">{TABS[tab]}</h2>
           {tab === "info" && (
             <>
               <dl className="grid grid-cols-[120px_1fr] gap-y-2 mb-5">

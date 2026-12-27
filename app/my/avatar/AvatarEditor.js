@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faChevronDown, faChevronRight, faCircleCheck } from "@fortawesome/free-solid-svg-icons";
 import Avatar3D from "@/app/_roxel/Avatar3D";
 import { backgroundStyle } from "@/app/lib/themes";
 import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
@@ -16,7 +18,7 @@ const TABS = {
   Recent: ["all"], Characters: ["ready", "outfits"], Clothing: ["shirt", "pants"],
   Accessories: ["hat", "glasses", "back"], "Head & Body": ["hair", "face", "skin", "parts"],
 };
-const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Body Colors", parts: "Body Parts", ready: "All Avatars", outfits: "My Outfits" };
+const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), all: "Recently Added", skin: "Body Colors", parts: "Body Parts", ready: "All Avatars", outfits: "My Outfits" };
 
 export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, rox, stage }) {
   const [tab, setTab] = useState("Recent");
@@ -30,19 +32,28 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, 
   const shown = sub === "all" ? inventory.slice(0, 24) : inventory.filter((i) => (sub === "parts" ? BODY_PARTS[i.type] : i.type === sub));
   const [buying, setBuying] = useState(null), wear = (a) => run(() => wearAvatar({ avatarId: a.id, price: a.price }), () => setBuying(null));
   const wearing = (a) => a.items.length === worn.length && a.skin_color === skin && a.items.every((i) => wornIds.has(i.id));
-  const open = (name) => { setTab(name); setSub(TABS[name][0]); };
+  const [menu, setMenu] = useState(null), [find, setFind] = useState(""), [drawn, setDrawn] = useState(0), tabs = useRef(null);
+  const hit = (name) => name.toLowerCase().includes(find.trim().toLowerCase());
+  const open = (name) => { if (tab !== name) { setTab(name); setSub(TABS[name][0]); setFind(""); } setMenu(menu === name || TABS[name].length < 2 ? null : name); };
+  useEffect(() => {
+    if (!menu) return undefined;
+    const away = (e) => { if (e.type === "keydown" ? e.key === "Escape" : !tabs.current?.contains(e.target)) setMenu(null); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", away);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", away); };
+  }, [menu]);
 
   return (
-    <div className="px-6 pt-5 max-w-6xl mx-auto">
-      <div className="flex items-center mb-4">
-        <h1 className="font-black text-3xl flex-1">Avatar Editor</h1>
+    <div className="px-4 md:px-6 pt-6 max-w-[1238px] mx-auto">
+      <div className="flex items-center gap-3 mb-3">
+        <h1 className="flex-1">Avatar Editor</h1><span className="hidden md:block text-sm text-gray-300">Explore the marketplace to find more clothes!</span>
         <Link href="/catalog" className={`${button.primary} hover:no-underline`}>Get More</Link>
       </div>
-      <div className="flex flex-col lg:flex-row gap-6">
-        <div className="lg:w-[340px] shrink-0">
-          <div className="section rounded-lg overflow-hidden" style={backgroundStyle(stage)}>
-            <Avatar3D skin={skin} items={worn} className="w-full h-[430px]" label="Your avatar" />
+      <div className="flex flex-col lg:flex-row gap-[15px]">
+        <div className="w-full max-w-[277px] mx-auto lg:mx-0 shrink-0">
+          <div className="rounded-lg overflow-hidden relative" style={{ background: "radial-gradient(90% 60% at 50% 30%,#4b4f5c,#272930)", ...backgroundStyle(stage) }}>
+            <Avatar3D key={drawn} skin={skin} items={worn} className="w-full aspect-[277/352]" label="Your avatar" />
           </div>
+          <div className="flex justify-between text-sm text-gray-300 mt-3"><span>Avatar isn&apos;t loading correctly?</span><button type="button" className="underline text-white" onClick={() => setDrawn(drawn + 1)}>Redraw</button></div>
           <div className="font-bold mt-4 mb-2">Currently Wearing</div>
           {worn.length === 0 && <div className="text-sm text-gray-400">Nothing yet. Pick something you own to put it on.</div>}
           <div className="flex flex-wrap gap-2">
@@ -59,20 +70,25 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, 
         </div>
 
         <div className="flex-1 min-w-0">
-          <div className="section grid grid-cols-5 font-medium text-center text-sm" role="tablist">
-            {Object.keys(TABS).map((name) => (
-              <button key={name} type="button" role="tab" aria-selected={tab === name} onClick={() => open(name)}
-                className={`p-3 ${tab === name ? "about-boxshadow" : "hover-about-boxshadow"}`}>{name}</button>
-            ))}
-          </div>
-          {TABS[tab].length > 1 && (
-            <div className="flex gap-2 mt-4">
-              {TABS[tab].map((key) => <button key={key} type="button" className={sub === key ? button.chipOn : button.chip} onClick={() => setSub(key)}>{SUB[key]}</button>)}
+          <div ref={tabs} className="relative">
+            <div className="section flex flex-wrap min-h-[40px]" role="tablist">
+              {Object.keys(TABS).map((name) => (
+                <button key={name} type="button" role="tab" aria-label={name} aria-selected={tab === name} aria-expanded={TABS[name].length > 1 ? menu === name : undefined} onClick={() => open(name)}
+                  className="flex-1 basis-1/3 md:basis-0 px-2 py-2.5 text-[13px] md:text-base leading-5 font-medium whitespace-nowrap first:rounded-l-lg last:rounded-r-lg hover:bg-white hover:bg-opacity-5" style={tab === name ? { boxShadow: "inset 0 -4px 0 0 #bcbec8" } : undefined}>
+                  {name}{TABS[name].length > 1 && <FontAwesomeIcon icon={faChevronDown} className={`ml-2 text-[10px] transition-transform ${menu === name ? "rotate-180" : ""}`} />}</button>
+              ))}
             </div>
-          )}
+            {menu && (
+              <div className="absolute inset-x-0 top-full mt-1 z-20 flex flex-wrap gap-1.5 p-3 rounded-lg border border-[#363a46] bg-[#202227] shadow-xl">
+                {TABS[menu].map((key) => <button key={key} type="button" aria-current={sub === key ? "page" : undefined} className={`rounded px-3 py-1.5 text-sm hover:bg-white hover:bg-opacity-10 ${sub === key ? "bg-white bg-opacity-10 font-semibold" : ""}`} onClick={() => { setSub(key); setMenu(null); }}>{SUB[key]}</button>)}
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 text-sm text-gray-300 mt-3 mb-2.5"><span>{tab}</span><FontAwesomeIcon icon={faChevronRight} className="text-[9px]" /><span>{SUB[sub]}</span></div>
+          {sub !== "skin" && <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search" aria-label="Search your items" className={`${input} !min-h-[38px] !py-1 text-sm mb-3`} />}
           <ErrorText>{!naming && !buying && error}</ErrorText>
 
-          <div className="mt-4">
+          <div>
             {sub === "skin" && (
               <>
                 <div className="flex flex-wrap gap-2 mb-4" role="group" aria-label="Body part">
@@ -89,16 +105,16 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, 
             )}
 
             {sub === "ready" && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              <div className="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-x-2.5 gap-y-3">
                 {avatars.length === 0 && <div className="text-gray-400 col-span-full">No avatars yet.</div>}
-                {avatars.map((a) => (
+                {avatars.filter((a) => hit(a.name)).map((a) => (
                   <div key={a.id}>
                     <button type="button" disabled={pending} title={a.description} aria-pressed={wearing(a)} aria-label={`${a.owned || !a.price ? "Wear" : "Get"} ${a.name}`} onClick={() => (a.owned || !a.price ? wear(a) : setBuying(a))}
-                      className={`section rounded-lg w-full aspect-square p-3 relative border-2 hover:brightness-125 ${wearing(a) ? "border-emerald-500" : "border-transparent"}`}>
+                      className={`section rounded-lg w-full aspect-square p-3 relative overflow-hidden hover:brightness-110`}>
                       <Avatar skin={a.skin_color} items={a.items} className="w-full h-full" label={a.name} />
-                      {wearing(a) && <span className="absolute top-1 right-1 bg-emerald-600 rounded-full w-5 h-5 text-xs leading-5">✓</span>}
+                      {wearing(a) && <span className="absolute inset-0 bg-[#0a0a0e8c]"><FontAwesomeIcon icon={faCircleCheck} className="absolute top-2 right-2 text-xl text-white" /></span>}
                     </button>
-                    <div className="text-sm font-bold truncate mt-1">{a.name}</div>
+                    <div className="text-sm font-medium leading-[18px] line-clamp-2 mt-1.5">{a.name}</div>
                     <div className="text-sm text-gray-300">{a.owned ? "Owned" : <Price price={a.price} />}</div>
                   </div>
                 ))}
@@ -109,8 +125,8 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, 
               <>
                 <button type="button" className={`${button.outline} mb-4`} onClick={() => setNaming(true)}>Save Current Look</button>
                 {outfits.length === 0 && <div className="text-gray-400">No saved characters yet.</div>}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {outfits.map((outfit) => (
+                <div className="grid grid-cols-3 md:grid-cols-4 xl:grid-cols-6 gap-x-2.5 gap-y-3">
+                  {outfits.filter((o) => hit(o.name)).map((outfit) => (
                     <div key={outfit.id}>
                       <button type="button" disabled={pending} className="section rounded-lg w-full aspect-square p-3 hover:brightness-125" aria-label={`Wear ${outfit.name}`} onClick={() => run(() => wearOutfit(outfit.id))}>
                         <Avatar skin={outfit.skin_color} items={outfit.items} className="w-full h-full" label={outfit.name} />
@@ -127,24 +143,25 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, 
 
             {!["skin", "outfits", "ready"].includes(sub) && (
               <>
+                {shown.length > 0 && !shown.some((i) => hit(i.name)) && <div className="p-7 text-center text-sm text-gray-400">Nothing matches that search.</div>}
                 {shown.length === 0 && (
                   <div className="section rounded-lg p-8 text-center text-gray-300">
                     You don&apos;t own any {sub === "all" ? "items" : SUB[sub].toLowerCase()} yet.{" "}
-                    <Link href={ITEM_TYPES[sub] ? `/catalog?type=${sub}` : "/catalog"} className={`text-white font-medium underline ${sub === "parts" ? "hidden" : ""}`}>Shop now</Link>{sub === "parts" && "Get an avatar that has them under Characters."}
+                    <Link href={ITEM_TYPES[sub] ? `/catalog?type=${sub}` : "/catalog"} className={`underline font-medium ${sub === "parts" ? "hidden" : ""}`}>Shop now</Link>{sub === "parts" && "Get an avatar that has them under Characters."}
                   </div>
                 )}
-                <div className="grid grid-cols-3 md:grid-cols-5 gap-4">
-                  {shown.map((item) => {
+                <div className="grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-x-2.5 gap-y-3">
+                  {shown.filter((i) => hit(i.name)).map((item) => {
                     const on = wornIds.has(item.id);
                     return (
                       <div key={item.id} className="min-w-0">
                         <button type="button" disabled={pending} aria-pressed={on} aria-label={`${on ? "Take off" : "Wear"} ${item.name}`}
-                          className={`section rounded-lg w-full aspect-square p-3 relative border-2 hover:brightness-125 ${on ? "border-emerald-500" : "border-transparent"}`}
+                          className={`section rounded-lg w-full aspect-square p-2 relative overflow-hidden hover:brightness-110`}
                           onClick={() => run(() => setEquipped({ itemId: item.id, on: !on }))}>
                           <ItemArt item={item} className="w-full h-full" />
-                          {on && <span className="absolute top-1 right-1 bg-emerald-600 rounded-full w-5 h-5 text-xs leading-5">✓</span>}
+                          {on && <span className="absolute inset-0 bg-[#0a0a0e8c]"><FontAwesomeIcon icon={faCircleCheck} className="absolute top-2 right-2 text-xl text-white" /></span>}
                         </button>
-                        <Link href={itemHref(item)} className="text-sm font-medium block truncate mt-1">{item.name}</Link>
+                        <Link href={itemHref(item)} className="text-sm font-medium leading-[18px] line-clamp-2 mt-1.5">{item.name}</Link>
                       </div>
                     );
                   })}

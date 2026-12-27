@@ -39,7 +39,7 @@ export default function BuyPanel({ item, owned, equipped, balance }) {
           <span className="text-gray-300">You own this item.</span>
         </div>
       ) : (
-        <button type="button" disabled={!item.on_sale || soldOut} className={`${button.primary} w-52`} onClick={() => setOpen(true)}>
+        <button type="button" disabled={!item.on_sale || soldOut} className={`${button.primary} w-full !min-h-[50px] !text-xl`} onClick={() => setOpen(true)}>
           {soldOut ? "Sold Out" : item.on_sale ? (item.price ? "Buy" : "Get") : "Off Sale"}
         </button>
       )}

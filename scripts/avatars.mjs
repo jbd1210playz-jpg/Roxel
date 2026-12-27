@@ -1,4 +1,4 @@
-// Reads avatars/avatars.json, checks it, and copies it into the database.
+// Reads avatars/default.json and avatars/avatars.json, checks them, and copies it into the database.
 //   node scripts/avatars.mjs   only checks the file (npm run avatars:check)
 import { createHash } from "node:crypto";
 import { readFile, realpath } from "node:fs/promises";
@@ -85,13 +85,21 @@ async function readOne(a) {
 // Returns { avatars, problems }. One bad avatar doesn't stop the others.
 export async function readAvatars() {
   const problems = [], avatars = [];
-  let list;
-  try { list = JSON.parse(await readFile(path.join(HERE, "avatars.json"), "utf8")).avatars; }
-  catch (error) { return { avatars: null, problems: [{ avatar: "avatars.json", problem: error instanceof SyntaxError ? `The file has a typing mistake, often a missing or extra comma or quote. ${error.message}` : "The file is missing." }] }; }
-  if (!Array.isArray(list)) return { avatars: null, problems: [{ avatar: "avatars.json", problem: 'The file has to start with { "avatars": [' }] };
-  for (const [n, a] of list.entries()) {
+  let whole = true;
+  const list = [];
+  for (const file of ["default.json", "avatars.json"]) {
+    const wrong = (problem) => { whole = false; problems.push({ avatar: file, id: null, problem }); };
+    try {
+      const found = JSON.parse(await readFile(path.join(HERE, file), "utf8")).avatars;
+      if (Array.isArray(found)) list.push(...found.map((a) => [a, file])); else wrong('The file has to start with { "avatars": [');
+    } catch (error) { wrong(error instanceof SyntaxError ? `The file has a typing mistake, often a missing or extra comma or quote. ${error.message}` : "The file is missing."); }
+  }
+  for (const [n, [a, file]] of list.entries()) {
     try {
       need(isObject(a), "Each avatar has to be in { }.");
+      const starts = ["default", "default-2"].includes(a.id);
+      need(starts === (file === "default.json"), file === "default.json" ? 'Only "default" and "default-2" go in this file. Put others in avatars.json.' : `"${a.id}" belongs in default.json.`);
+      need(!starts || !a.price, "The default avatar has to be free.");
       const one = await readOne(a);
       need(!avatars.some((x) => x.id === one.id), "Another avatar already uses this id.");
       avatars.push(one);
@@ -100,11 +108,11 @@ export async function readAvatars() {
       problems.push({ avatar: String(a?.name ?? a?.id ?? `Number ${n + 1}`).slice(0, 60), id: typeof a?.id === "string" ? a.id : null, problem: error.message });
     }
   }
-  return { avatars, problems };
+  return { avatars, problems, whole };
 }
 
 export async function syncAvatars(sql, creator, { retire = true } = {}) {
-  const { avatars, problems } = await readAvatars();
+  const { avatars, problems, whole } = await readAvatars();
   const files = new Map();
   const keep = async (f) => {
     if (!f) return null;
@@ -114,7 +122,7 @@ export async function syncAvatars(sql, creator, { retire = true } = {}) {
     }
     return files.get(f.hash);
   };
-  for (const [place, a] of (avatars ?? []).entries()) {
+  for (const [place, a] of avatars.entries()) {
     const ids = [];
     for (const i of a.items) {
       const mesh = await keep(i.mesh), texture = await keep(i.texture);
@@ -128,14 +136,14 @@ export async function syncAvatars(sql, creator, { retire = true } = {}) {
       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, price = EXCLUDED.price, skin_color = EXCLUDED.skin_color, item_ids = EXCLUDED.item_ids, place = EXCLUDED.place, active = true`;
   }
   // Only when the whole list could be read, so a typing mistake never takes avatars away. One with a mistake keeps its last good version.
-  if (retire && avatars) await sql`UPDATE avatars SET active = false WHERE NOT (id = ANY(${[...avatars, ...problems].map((a) => a.id).filter(Boolean)}))`;
+  if (retire && whole) await sql`UPDATE avatars SET active = false WHERE NOT (id = ANY(${[...avatars, ...problems].map((a) => a.id).filter(Boolean)}))`;
   await sql`INSERT INTO settings (key, value) VALUES ('avatars', ${JSON.stringify({ at: new Date().toISOString(), problems })}::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
-  return { count: avatars?.length ?? 0, problems };
+  return { count: avatars.length, problems };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { avatars, problems } = await readAvatars();
   for (const p of problems) console.error(`✗ ${p.avatar}: ${p.problem}`);
-  console.log(`${avatars?.length ?? 0} avatars are ready${problems.length ? `, ${problems.length} need fixing` : ""}.`);
+  console.log(`${avatars.length} avatars are ready${problems.length ? `, ${problems.length} need fixing` : ""}.`);
   process.exit(problems.length ? 1 : 0);
 }

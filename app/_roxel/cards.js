@@ -17,7 +17,7 @@ export function ItemCard({ item, owned = false }) {
   return (
     <div className="min-w-0">
       <Link href={itemHref(item)} className="hover:no-underline block">
-        <div className="section rounded-lg aspect-square p-3 relative">
+        <div className="section rounded-lg aspect-square p-3 relative transition hover:brightness-110">
           <ItemArt item={item} className="w-full h-full" />
           {item.limited && <span className="absolute bottom-0 left-0 rounded-bl-lg bg-[#0fa958] text-white font-black text-sm tracking-wide leading-none py-1 pl-1.5 pr-4 [clip-path:polygon(0_0,calc(100%-11px)_0,100%_100%,0_100%)]">LIMITED{item.mesh_id && <span className="text-[#ffe14d]"> U</span>}</span>}
           {owned && <span className="absolute top-2 left-2 bg-emerald-600 rounded px-2 text-xs font-medium">Owned</span>}
@@ -37,7 +37,7 @@ export function ExperienceCard({ experience }) {
     <div className="w-[150px] shrink-0">
       <Link href={experienceHref(experience)} className="hover:no-underline">
         <ExperienceArt experience={experience} className="w-[150px] h-[150px] rounded-lg" />
-        <div className="font-bold mt-1 line-clamp-2">{experience.name}</div>
+        <div className="font-semibold text-[15px] leading-5 mt-2 mb-1 line-clamp-2">{experience.name}</div>
         <div className="text-xs text-gray-400 font-semibold flex">
           <span className="icon-spritesheet-2 icon-thumbs-up mr-1" />
           {experience.rating ? `${experience.rating}%` : "--"}
@@ -57,6 +57,19 @@ export function UserCard({ user, children }) {
           <Avatar view="head" skin={user.skin_color} items={user.worn || []} className="w-full h-full" label={user.display_name} />
         </div>
         <Names user={user} plus={false} className="font-bold text-xs mt-1 justify-center" />
+      </Link>
+      {children}
+    </div>
+  );
+}
+
+// A wide card with a picture beside the names, for lists of people.
+export function PersonCard({ user, children }) {
+  return (
+    <div className="section p-3.5 flex flex-col gap-3">
+      <Link href={`/users/${user.id}/profile`} className="flex items-center gap-3.5 min-w-0 hover:no-underline">
+        <span className="w-24 h-24 rounded-full overflow-hidden shrink-0" style={{ backgroundColor: "var(--pf-strong)" }}><Avatar view="head" skin={user.skin_color} items={user.worn || []} className="w-full h-full" label={user.display_name} /></span>
+        <span className="min-w-0"><Names user={user} plus={false} className="font-semibold text-[15px]" />{user.username && <span className="block text-sm text-gray-400 truncate">@{user.username}</span>}</span>
       </Link>
       {children}
     </div>

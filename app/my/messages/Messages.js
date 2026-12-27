@@ -22,15 +22,15 @@ export default function Messages({ box, messages, friends, to }) {
       <button type="button" className={`${button.primary} mb-4`} disabled={!friends.length} onClick={() => setWriting(friends[0].id)}>New Message</button>
       {!friends.length && <p className="text-gray-400 mb-4">You can message people once you&apos;re friends with them.</p>}
       {messages.length === 0 && <div className="section rounded-lg p-8 text-center text-gray-300">No messages.</div>}
-      <div className="section rounded-lg divide-y divide-gray-600">
+      <div className="rounded-lg overflow-hidden border border-[#2a2c35] divide-y divide-[#2a2c35] bg-[#191a1f] empty:hidden">
         {messages.map((m) => {
           const unread = box === "inbox" && !m.is_read;
           return (
-            <div key={m.id} className="p-3">
-              <button type="button" aria-expanded={openId === m.id} className="flex w-full text-left gap-3" onClick={() => open(m)}>
-                <span className={`w-36 shrink-0 truncate ${unread ? "font-bold" : ""}`}>{unread && "● "}{m.display_name}</span>
-                <span className="flex-1 truncate text-gray-300">{m.body}</span>
-                <span className="text-sm text-gray-400">{shortDate(m.created_at)}</span>
+            <div key={m.id} className="p-4 hover:bg-[#202227]">
+              <button type="button" aria-expanded={openId === m.id} className="grid w-full text-left grid-cols-[1fr_auto] gap-x-3 gap-y-1" onClick={() => open(m)}>
+                <span className={`truncate ${unread ? "font-bold" : "font-semibold"}`}>{unread && <span className="inline-block w-2 h-2 rounded-full bg-emerald-600 mr-2" title="Unread" />}{m.display_name}</span>
+                <span className="text-xs font-semibold text-gray-400">{shortDate(m.created_at)}</span>
+                <span className="col-span-2 truncate text-gray-400">{m.body}</span>
               </button>
               {openId === m.id && (
                 <div className="mt-3">

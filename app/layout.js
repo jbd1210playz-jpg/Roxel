@@ -16,7 +16,7 @@ import { config } from '@fortawesome/fontawesome-svg-core'
 import '@fortawesome/fontawesome-svg-core/styles.css'
 config.autoAddCss = false
 
-export const viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#191b1d" };
+export const viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#191a1f" };
 
 export const metadata = {
   icons: { apple: "/icon-192.png" },
@@ -37,7 +37,7 @@ export default async function RootLayout({ children }) {
     <html lang="en">
       <body
         className={`antialiased`}
-        style={{ ...tint.vars, "--app-page": tint.page || "#232527", ...backgroundStyle(theme.site, { dim: true }), backgroundAttachment: theme.site ? "fixed" : undefined, ...accentStyle(theme.accent) }}
+        style={{ ...tint.vars, "--app-page": tint.page || "#121215", ...backgroundStyle(theme.site, { dim: true }), backgroundAttachment: theme.site ? "fixed" : undefined, ...accentStyle(theme.accent) }}
         data-themed={theme.site ? "" : undefined}
         data-tint={tint.page && !theme.site ? "" : undefined}
         data-accent={theme.accent ? "" : undefined}
@@ -46,7 +46,7 @@ export default async function RootLayout({ children }) {
         <Header />
         <div className="flex">
           <Sidebar />
-          <div className="roxel-scroller overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-42px)] flex-1 min-w-0 pb-[72px] md:pb-0">
+          <div className="roxel-scroller overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-40px)] flex-1 min-w-0 pb-[72px] md:pb-0">
             <GlobalAlert {...banner} />
             <div className="flex-grow">
               {children}

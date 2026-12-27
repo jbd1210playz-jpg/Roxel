@@ -23,7 +23,8 @@ export default function Studio({ experience, saved, look }) {
   const setSelected = useCallback((id) => { setMain(id); setOthers([]); }, []);
   const [wall, setWall] = useState({ height: 10, thick: 1, material: "Brick", surface: "Smooth", color: "#b06a4f" });
   const [tool, setTool] = useState("move");
-  const [snap, setSnap] = useState(1);
+  const [snap, setSnap] = useState(1), [turn, setTurn] = useState(15);
+  const control = useRef(null), [paused, setPaused] = useState(false);
   const [tabs, setTabs] = useState([]); // open scripts
   const [tab, setTab] = useState(null);
   const [playing, setPlaying] = useState(null);
@@ -32,7 +33,7 @@ export default function Studio({ experience, saved, look }) {
   const [isPublic, setPublic] = useState(experience.isPublic);
   const [open, setOpen] = useState(() => new Set(["Workspace", "ServerScriptService"]));
   const [menu, setMenu] = useState(null);
-  const [panels, setPanels] = useState({ toolbox: true, explorer: true, properties: true, output: true, grid: true });
+  const [panels, setPanels] = useState({ toolbox: false, explorer: true, properties: true, output: false, grid: true });
   const [seek, setSeek] = useState(""), [copied, setCopied] = useState(false);
   const node = useMemo(() => find(place.services, selected), [place, selected]);
   const script = tab && find(place.services, tab);
@@ -73,7 +74,10 @@ export default function Studio({ experience, saved, look }) {
     if (result.error) { setStatus(result.error); return; }
     setStatus(publish ? "Published" : "Saved"); if (publish) setPublic(true);
   };
-  const play = () => { setLog([]); setTab(null); setPlaying({ ...experience, place }); };
+  const play = () => { setLog([]); setTab(null); setPaused(false); setPanels((p) => ({ ...p, output: true })); setPlaying({ ...experience, place }); };
+  const pause = () => { control.current?.pause(!paused); setPaused(!paused); };
+  // Runs Lua inside the test that's playing, the same way a script would.
+  const command = (source) => { addLog("command", `> ${source}`); const lua = control.current?.game.place?.lua; if (lua) lua.run("Command", source, {}, null); else addLog("warn", "Press Play first. Commands run inside the test."); };
   const addLog = useCallback((kind, text) => setLog((l) => { const last = l[l.length - 1]; return last && last.text === text && last.kind === kind ? [...l.slice(0, -1), { ...last, n: last.n + 1 }] : [...l.slice(-299), { kind, text, n: 1, id: newId() }]; }), []);
 
   const keys = useRef(null);
@@ -88,34 +92,34 @@ export default function Studio({ experience, saved, look }) {
   useEffect(() => { const on = (e) => keys.current(e); window.addEventListener("keydown", on); return () => window.removeEventListener("keydown", on); }, []);
   useEffect(() => { if (status !== "Unsaved changes") return; const warn = (e) => e.preventDefault(); window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }, [status]);
 
-  const Item = ({ onClick, children }) => <button type="button" onClick={onClick} className="block w-full text-left px-3 py-1.5 text-sm hover:bg-[#3a4152]">{children}</button>;
+  const Item = ({ onClick, children }) => <button type="button" onClick={onClick} className="block w-full text-left px-3 py-1.5 text-sm hover:bg-[#32353f]">{children}</button>;
 
   return (
-    <div className="fixed inset-0 z-[55] bg-[#1b1c20] flex flex-col text-[14px]" onClick={() => setMenu(null)}>
-      <Ribbon name={experience.name} status={status} isPublic={isPublic} playing={playing} tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} wall={wall} setWall={setWall} node={node} part={picked.length ? find(place.services, picked[0]) : null} many={chosen.length} clip={copied} panels={panels} setPanels={setPanels}
-        do={{ paste, copy: keep, cut, duplicate, remove: () => remove(), group, ungroup, insert, play, stop: () => setPlaying(null), save: () => save(), publish: () => save(true), undo: () => step(past, future), redo: () => step(future, past), set: (p) => changeMany(Object.fromEntries(picked.map((id) => [id, p]))), focus: () => spot.current?.focus(node.id), clear: () => setLog([]) }} />
+    <div className="fixed inset-0 z-[55] bg-[#191a1f] flex flex-col text-[14px]" onClick={() => setMenu(null)}>
+      <Ribbon name={experience.name} status={status} isPublic={isPublic} playing={playing} paused={paused} turn={turn} setTurn={setTurn} tool={tool} setTool={setTool} snap={snap} setSnap={setSnap} wall={wall} setWall={setWall} node={node} part={picked.length ? find(place.services, picked[0]) : null} many={chosen.length} clip={copied} panels={panels} setPanels={setPanels}
+        do={{ paste, copy: keep, cut, duplicate, remove: () => remove(), group, ungroup, insert, play, pause, stop: () => setPlaying(null), save: () => save(), publish: () => save(true), undo: () => step(past, future), redo: () => step(future, past), set: (p) => changeMany(Object.fromEntries(picked.map((id) => [id, p]))), focus: () => spot.current?.focus(node.id), clear: () => setLog([]) }} />
 
       <div className="flex-1 min-h-0 flex">
         {panels.toolbox && !playing && <Toolbox onPick={drop} onClose={() => setPanels({ ...panels, toolbox: false })} />}
         <div className="flex-1 min-w-0 flex flex-col">
-          <div className="h-8 shrink-0 bg-[#1f2025] flex text-xs overflow-x-auto" role="tablist">
-            <button type="button" role="tab" aria-selected={!tab} className={`px-4 ${!tab ? "bg-[#2b2e34]" : "text-gray-400"}`} onClick={() => setTab(null)}>{playing ? "Playing" : experience.name}</button>
-            {tabs.map((id) => { const n = find(place.services, id); return n && <span key={id} className={`flex items-center ${tab === id ? "bg-[#2b2e34]" : "text-gray-400"}`}><button type="button" role="tab" aria-selected={tab === id} className="pl-4 pr-1 h-full" onClick={() => setTab(id)}>{n.name}</button><button type="button" aria-label={`Close ${n.name}`} className="px-2 h-full" onClick={() => { setTabs(tabs.filter((t) => t !== id)); if (tab === id) setTab(null); }}>✕</button></span>; })}
+          <div className="h-8 shrink-0 bg-[#191a1f] flex text-xs overflow-x-auto" role="tablist">
+            <button type="button" role="tab" aria-selected={!tab} className={`px-4 ${!tab ? "bg-[#272930]" : "text-gray-400"}`} onClick={() => setTab(null)}>{playing ? "Playing" : experience.name}</button>
+            {tabs.map((id) => { const n = find(place.services, id); return n && <span key={id} className={`flex items-center ${tab === id ? "bg-[#272930]" : "text-gray-400"}`}><button type="button" role="tab" aria-selected={tab === id} className="pl-4 pr-1 h-full" onClick={() => setTab(id)}>{n.name}</button><button type="button" aria-label={`Close ${n.name}`} className="px-2 h-full" onClick={() => { setTabs(tabs.filter((t) => t !== id)); if (tab === id) setTab(null); }}>✕</button></span>; })}
           </div>
           <div className="flex-1 relative min-h-0">
-            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside onLog={addLog} /> : <Viewport place={place} picked={picked} tool={tool} snap={snap} wall={wall} grid={panels.grid} spot={spot} onMany={changeMany} onDraw={drawn} onSelect={(id, more) => { pick(id, more); if (id) show(id); }} />}
+            {playing ? <Player key="run" experience={playing} look={look} back="/create" signedIn inside control={control} onLog={addLog} /> : <Viewport place={place} picked={picked} tool={tool} snap={snap} turn={turn} wall={wall} grid={panels.grid} spot={spot} onMany={changeMany} onDraw={drawn} onSelect={(id, more) => { pick(id, more); if (id) show(id); }} />}
             {script && <Editor key={script.id} source={script.props.Source} onChange={(Source) => change(script.id, { Source })} />}
           </div>
-          {panels.output && <div className="h-36 shrink-0 border-t border-black bg-[#17181b] flex flex-col">
+          {panels.output && <div className="h-36 shrink-0 border-t border-[#2d3039] bg-[#121215] flex flex-col">
             <Bar name="Output" onClose={() => setPanels({ ...panels, output: false })}><button type="button" className="font-normal hover:text-white" onClick={() => setLog([])}>Clear</button></Bar>
-            <div className="flex-1 overflow-y-auto px-3 pb-2 font-mono text-xs flex flex-col-reverse"><div>{log.map((l) => <div key={l.id} className={`whitespace-pre-wrap break-words ${{ error: "text-red-400", warn: "text-yellow-400" }[l.kind] ?? "text-gray-200"}`}>{l.text}{l.n > 1 && <span className="text-gray-500"> (x{l.n})</span>}</div>)}{!log.length && <div className="text-gray-500">Press Play to test. print() shows up here.</div>}</div></div>
+            <div className="flex-1 overflow-y-auto px-3 pb-2 font-mono text-xs flex flex-col-reverse"><div>{log.map((l) => <div key={l.id} className={`whitespace-pre-wrap break-words ${{ error: "text-red-400", warn: "text-yellow-400", command: "text-[#8ab4f8]" }[l.kind] ?? "text-gray-200"}`}>{l.text}{l.n > 1 && <span className="text-gray-500"> (x{l.n})</span>}</div>)}{!log.length && <div className="text-gray-500">Press Play to test. print() shows up here.</div>}</div></div>
           </div>}
         </div>
 
-        {(panels.explorer || panels.properties) && <div className="w-[300px] shrink-0 border-l border-black bg-[#25272c] flex flex-col">
+        {(panels.explorer || panels.properties) && <div className="w-[300px] shrink-0 border-l border-[#2d3039] bg-[#191a1f] flex flex-col">
           {panels.explorer && <>
           <Bar name="Explorer" onClose={() => setPanels({ ...panels, explorer: false })} />
-          <input value={seek} onChange={(e) => setSeek(e.target.value)} placeholder="Search objects" aria-label="Search objects" className={`${cell} !w-auto m-2 !py-1`} />
+          <input value={seek} onChange={(e) => setSeek(e.target.value)} placeholder="Search Explorer" aria-label="Search objects" className={`${cell} !w-auto m-2 !py-1`} />
           <div className="flex-1 min-h-0 overflow-y-auto pb-1" role="tree" aria-label="Explorer">
             {seek.trim() ? <Found nodes={place.services} text={seek.trim().toLowerCase()} selected={selected} onSelect={(id) => { setSelected(id); show(id); }} /> :
             place.services.map((s) => <Branch key={s.id} node={s} depth={0} open={open} setOpen={setOpen} selected={selected} others={others} onSelect={pick} onOpen={(n) => (isScript(n) ? openScript(n.id) : spot.current?.focus(n.id))}
@@ -129,30 +133,48 @@ export default function Studio({ experience, saved, look }) {
           </>}
         </div>}
       </div>
-      <div className="h-6 shrink-0 bg-[#1f2025] border-t border-black flex items-center gap-5 px-3 text-[11px] text-gray-400"><span>{playing ? "Testing. Press F5 to stop." : chosen.length > 1 ? `${chosen.length} selected` : node ? `Selected: ${node.name}` : "Nothing selected"}</span><span className="ml-auto">{tool === "wall" ? "Drag on the ground to draw a wall · right drag to turn the camera" : tool === "floor" ? "Drag on the ground to draw a floor · right drag to turn the camera" : "Drag to turn · right drag to pan · wheel to zoom · Shift+click to select more · F to focus"}</span></div>
+      <CommandBar playing={Boolean(playing)} onRun={command} />
+      <div className="h-6 shrink-0 bg-[#191a1f] border-t border-[#2d3039] flex items-center gap-5 px-3 text-[11px] text-gray-400"><span>{playing ? "Testing. Press F5 to stop." : chosen.length > 1 ? `${chosen.length} selected` : node ? `Selected: ${node.name}` : "Nothing selected"}</span><span className="ml-auto">{tool === "wall" ? "Drag on the ground to draw a wall · right drag to turn the camera" : tool === "floor" ? "Drag on the ground to draw a floor · right drag to turn the camera" : "Drag to turn · right drag to pan · wheel to zoom · Shift+click to select more · F to focus"}</span></div>
 
       {menu && (
-        <div className="fixed z-[70] insert-menu w-[200px] max-h-[370px] overflow-y-auto bg-[#2b2e34] border border-black rounded-lg py-1 shadow-xl" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
+        <div className="fixed z-[70] insert-menu w-[200px] max-h-[370px] overflow-y-auto bg-[#272930] border border-[#2d3039] rounded-lg py-1 shadow-xl" style={{ left: menu.x, top: menu.y }} onClick={(e) => e.stopPropagation()}>
           {Object.keys(CLASSES).map((cls) => <Item key={cls} onClick={() => { const [x, y, z] = spot.current?.at() ?? [0, 0, 0]; add(menu.into, make(cls, isPart({ class: cls }) ? { Position: [x, Math.max(0, y) + 3, z] } : {})); setMenu(null); }}><span className="inline-block w-6"><ObjectIcon cls={cls} /></span>{cls}</Item>)}
         </div>
       )}
-      <div className="md:hidden absolute inset-0 z-20 bg-[#1b1c20] flex items-center justify-center p-8 text-center"><div>Roxel Studio needs a bigger screen. Open it on a computer or tablet.<br /><a href="/create" className="underline">Back to Creations</a></div></div>
+      <div className="md:hidden absolute inset-0 z-20 bg-[#191a1f] flex items-center justify-center p-8 text-center"><div>Roxel Studio needs a bigger screen. Open it on a computer or tablet.<br /><a href="/create" className="underline">Back to Creations</a></div></div>
     </div>
   );
 }
 
-const Bar = ({ name, onClose, children }) => <div className="h-6 shrink-0 px-3 flex items-center gap-3 text-xs font-bold text-gray-300 bg-[#33363d] border-y border-black"><span className="flex-1 truncate">{name}</span>{children}<button type="button" aria-label={`Close ${name.split(" ")[0]}`} onClick={onClose} className="text-gray-400 hover:text-white">✕</button></div>;
+// The line at the bottom: type Lua, press Enter or Run. Up and Down go through what you ran before.
+function CommandBar({ playing, onRun }) {
+  const [text, setText] = useState(""), past = useRef([]), at = useRef(0);
+  const run = () => { const t = text.trim(); if (!t || !playing) return; past.current = [...past.current.filter((x) => x !== t), t].slice(-50); at.current = past.current.length; onRun(t); setText(""); };
+  const key = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); run(); return; }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault(); at.current = Math.max(0, Math.min(past.current.length, at.current + (e.key === "ArrowUp" ? -1 : 1))); setText(past.current[at.current] ?? "");
+  };
+  return (
+    <div className="h-9 shrink-0 bg-[#191a1f] border-t border-[#2d3039] flex items-center gap-2 px-2">
+      <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={key} maxLength={2000} spellCheck={false} aria-label="Command bar" placeholder={playing ? "Run a command with Enter, or use Up and Down for history" : "Press Play to run commands here"} className="flex-1 h-7 px-2 rounded bg-[#202227] font-mono text-xs placeholder:font-sans placeholder:text-[13px] placeholder:text-gray-400 outline-none border border-transparent focus:border-[#335fff]" />
+      <button type="button" disabled={!playing || !text.trim()} onClick={run} className="h-7 px-3 rounded bg-[#272930] text-[13px] font-semibold hover:bg-[#32353f] disabled:opacity-50">▶ Run</button>
+    </div>
+  );
+}
+
+const Bar = ({ name, onClose, children }) => <div className="h-6 shrink-0 px-3 flex items-center gap-3 text-xs text-gray-200 bg-[#202227] border-y border-[#2d3039]"><span className="flex-1 truncate">{name}</span>{children}<button type="button" aria-label={`Close ${name.split(" ")[0]}`} onClick={onClose} className="text-gray-400 hover:text-white">✕</button></div>;
 
 function Toolbox({ onPick, onClose }) {
   const [text, setText] = useState("");
   const names = Object.keys(TOOLBOX).filter((n) => n.toLowerCase().includes(text.trim().toLowerCase()));
   const top = (n) => { const thing = TOOLBOX[n]()[1]; return { cls: thing.class, color: thing.props.Color }; };
   return (
-    <aside aria-label="Toolbox" className="w-[220px] shrink-0 border-r border-black bg-[#25272c] flex flex-col max-lg:hidden">
+    <aside aria-label="Toolbox" className="w-[220px] shrink-0 border-r border-[#2d3039] bg-[#191a1f] flex flex-col max-lg:hidden">
       <Bar name="Toolbox" onClose={onClose} />
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search models" aria-label="Search models" className={`${cell} !w-auto m-2 !py-1`} />
       <div className="overflow-y-auto grid grid-cols-2 gap-2 px-2 pb-2">
-        {names.map((n) => { const t = top(n); return <button key={n} type="button" onClick={() => onPick(n)} className="rounded bg-[#1b1c20] hover:bg-[#33363d] p-1.5 text-[11px] text-center"><span className="h-16 rounded flex items-center justify-center text-3xl mb-1" style={{ backgroundColor: `${t.color ?? "#5a6b8a"}33` }}><span className="scale-[2.2] leading-none flex"><ObjectIcon cls={t.cls} /></span></span><span>{n}</span></button>; })}
+        {names.map((n) => { const t = top(n); return <button key={n} type="button" onClick={() => onPick(n)} className="rounded bg-[#191a1f] hover:bg-[#202227] p-1.5 text-[11px] text-center"><span className="h-16 rounded flex items-center justify-center text-3xl mb-1" style={{ backgroundColor: `${t.color ?? "#5a6b8a"}33` }}><span className="scale-[2.2] leading-none flex"><ObjectIcon cls={t.cls} /></span></span><span>{n}</span></button>; })}
         {!names.length && <p className="col-span-2 text-xs text-gray-500">No matches.</p>}
       </div>
     </aside>
@@ -162,7 +184,7 @@ function Toolbox({ onPick, onClose }) {
 function Found({ nodes, text, selected, onSelect }) {
   const all = []; const walk = (n) => { if (n.name.toLowerCase().includes(text) || n.class.toLowerCase().includes(text)) all.push(n); n.children.forEach(walk); }; nodes.forEach(walk);
   if (!all.length) return <p className="px-3 text-xs text-gray-500">No matches.</p>;
-  return all.slice(0, 200).map((n) => <button key={n.id} type="button" role="treeitem" aria-selected={selected === n.id} onClick={() => onSelect(n.id)} className={`w-full flex items-center h-6 px-3 text-[13px] text-left ${selected === n.id ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`}><span className="w-6"><ObjectIcon cls={n.class} service={n.service} /></span><span className="truncate">{n.name}</span></button>);
+  return all.slice(0, 200).map((n) => <button key={n.id} type="button" role="treeitem" aria-selected={selected === n.id} onClick={() => onSelect(n.id)} className={`w-full flex items-center h-6 px-3 text-[13px] text-left ${selected === n.id ? "bg-[#2b4bb8]" : "hover:bg-[#272930]"}`}><span className="w-6"><ObjectIcon cls={n.class} service={n.service} /></span><span className="truncate">{n.name}</span></button>);
 }
 
 function Branch({ node, depth, open, setOpen, selected, others, onSelect, onOpen, onAdd, onDrop }) {
@@ -173,7 +195,7 @@ function Branch({ node, depth, open, setOpen, selected, others, onSelect, onOpen
   return (
     <div role="treeitem" aria-expanded={node.children.length ? isOpen : undefined} aria-selected={selected === node.id || others.includes(node.id)}>
       <div ref={row} draggable={!node.service} onDragStart={(e) => e.dataTransfer.setData("text/plain", node.id)} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); onDrop(e.dataTransfer.getData("text/plain"), node.id); }}
-        className={`group flex items-center h-6 pr-2 cursor-default ${selected === node.id || others.includes(node.id) ? "bg-[#2f4f8f]" : "hover:bg-[#30333a]"}`} style={{ paddingLeft: 6 + depth * 14 }} onClick={(e) => onSelect(node.id, e.shiftKey || e.ctrlKey || e.metaKey)} onDoubleClick={() => onOpen(node)}>
+        className={`group flex items-center h-6 pr-2 cursor-default ${selected === node.id || others.includes(node.id) ? "bg-[#2b4bb8]" : "hover:bg-[#272930]"}`} style={{ paddingLeft: 6 + depth * 14 }} onClick={(e) => onSelect(node.id, e.shiftKey || e.ctrlKey || e.metaKey)} onDoubleClick={() => onOpen(node)}>
         <button type="button" tabIndex={-1} aria-label={isOpen ? "Collapse" : "Expand"} className={`w-4 text-[10px] text-gray-400 ${node.children.length ? "" : "invisible"}`} onClick={(e) => { e.stopPropagation(); toggle(); }}>{isOpen ? "▼" : "▶"}</button>
         <span className="w-5 text-center"><ObjectIcon cls={node.class} service={node.service} /></span><span className="truncate flex-1 text-[13px]">{node.name}</span>
         <button type="button" aria-label={`Add to ${node.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100 px-1 text-gray-300 hover:text-white" onClick={(e) => onAdd(node, e)}>＋</button>
@@ -183,7 +205,7 @@ function Branch({ node, depth, open, setOpen, selected, others, onSelect, onOpen
   );
 }
 
-const cell = "bg-[#1b1c20] border border-[#3a3d45] rounded px-1.5 py-0.5 text-xs w-full min-w-0";
+const cell = "bg-[#191a1f] border border-[#363a46] rounded px-1.5 py-0.5 text-xs w-full min-w-0";
 function NumberCell({ value, onCommit, label }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
@@ -211,15 +233,15 @@ function Properties({ node, onName, onChange }) {
   };
   const all = Object.entries(propsOf(node)).filter(([k]) => k.toLowerCase().includes(text.trim().toLowerCase())), groups = {};
   for (const [k, spec] of all) (groups[CATEGORY[k] ?? "Data"] ??= []).push([k, spec]);
-  const head = (name, body) => <div key={name}><button type="button" aria-expanded={!shut.has(name)} onClick={() => setShut((o) => { const n = new Set(o); if (!n.delete(name)) n.add(name); return n; })} className="w-full text-left px-3 h-6 bg-[#2b2e34] text-xs font-bold"><span className="inline-block w-4 text-[9px] text-gray-400">{shut.has(name) ? "▶" : "▼"}</span>{name}</button>{!shut.has(name) && body}</div>;
+  const head = (name, body) => <div key={name}><button type="button" aria-expanded={!shut.has(name)} onClick={() => setShut((o) => { const n = new Set(o); if (!n.delete(name)) n.add(name); return n; })} className="w-full text-left px-3 h-6 bg-[#272930] text-xs font-bold"><span className="inline-block w-4 text-[9px] text-gray-400">{shut.has(name) ? "▶" : "▼"}</span>{name}</button>{!shut.has(name) && body}</div>;
   return (
     <div>
-      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Search properties" aria-label="Search properties" className={`${cell} !w-[calc(100%-16px)] m-2 !py-1`} />
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter Properties" aria-label="Search properties" className={`${cell} !w-[calc(100%-16px)] m-2 !py-1`} />
       {["Appearance", "Data", "Transform", "Behavior"].map((name) => (groups[name] || name === "Data") && head(name, <>{name === "Data" && <><Row name="ClassName"><span className="text-xs text-gray-400">{node.class}</span></Row><Row name="Name">{node.service ? <span className="text-xs">{node.name}</span> : <TextCell label="Name" value={node.name} onCommit={onName} />}</Row></>}{(groups[name] ?? []).map(([k, spec]) => field(k, spec))}</>))}
     </div>
   );
 }
-const Row = ({ name, children }) => <div className="grid grid-cols-[108px_1fr] items-center gap-2 px-3 py-1 border-b border-[#1f2025]"><span className="text-xs text-gray-300 truncate" title={name}>{name}</span><div>{children}</div></div>;
+const Row = ({ name, children }) => <div className="grid grid-cols-[108px_1fr] items-center gap-2 px-3 py-1 border-b border-[#191a1f]"><span className="text-xs text-gray-300 truncate" title={name}>{name}</span><div>{children}</div></div>;
 
 const WORDS = /(--\[\[[\s\S]*?\]\]|--[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[\[[\s\S]*?\]\])|\b(and|break|do|else|elseif|end|false|for|function|if|in|local|nil|not|or|repeat|return|then|true|until|while)\b|\b(game|workspace|script|Instance|Vector3|Vector2|Color3|UDim2|CFrame|TweenInfo|Enum|task|wait|print|warn|math|string|table|require|pairs|ipairs|pcall|tostring|tonumber)\b|\b(\d+(?:\.\d+)?)\b/g;
 function paint(source) {
@@ -239,9 +261,9 @@ function Editor({ source, onChange }) {
   };
   const same = "font-mono text-[13px] leading-5 whitespace-pre p-3 pl-14 m-0";
   return (
-    <div className="absolute inset-0 bg-[#1e2025] z-10">
+    <div className="absolute inset-0 bg-[#16171b] z-10">
       <pre ref={back} aria-hidden="true" className={`${same} absolute inset-0 overflow-hidden text-gray-200 pointer-events-none`} style={{ tabSize: 4 }}>{paint(text)}{"\n"}</pre>
-      <pre ref={lines} aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-11 overflow-hidden text-right pr-2 py-3 m-0 font-mono text-[13px] leading-5 text-gray-600 bg-[#1e2025] border-r border-[#2b2e34]">{text.split("\n").map((_, i) => `${i + 1}\n`)}</pre>
+      <pre ref={lines} aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-11 overflow-hidden text-right pr-2 py-3 m-0 font-mono text-[13px] leading-5 text-gray-600 bg-[#16171b] border-r border-[#272930]">{text.split("\n").map((_, i) => `${i + 1}\n`)}</pre>
       <textarea aria-label="Script" spellCheck={false} autoCapitalize="off" value={text} maxLength={60000} onChange={(e) => put(e.target.value)} onKeyDown={key} onScroll={(e) => { back.current.scrollTop = lines.current.scrollTop = e.currentTarget.scrollTop; back.current.scrollLeft = e.currentTarget.scrollLeft; }} className={`${same} absolute inset-0 w-full h-full resize-none bg-transparent text-transparent caret-white outline-none overflow-auto`} style={{ tabSize: 4 }} />
     </div>
   );

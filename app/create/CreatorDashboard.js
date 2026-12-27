@@ -7,7 +7,7 @@ import ExperienceArt from "../_roxel/ExperienceArt";
 import Price from "../_roxel/Rox";
 import { experienceHref, itemHref } from "../_roxel/cards";
 import { ErrorText, Label, Modal, button, input, useAction } from "../_roxel/ui";
-import { DEVICES, GENRES, ITEM_TYPES, compact, commas, shortDate } from "../lib/catalog";
+import { DEVICES, GENRES, ITEM_TYPES, MADE_HERE, compact, commas, shortDate } from "../lib/catalog";
 import { saveExperience, saveItem } from "../lib/roxel-actions";
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
@@ -48,7 +48,7 @@ function ExperienceForm({ experience, communities, onClose }) {
 
 function ItemForm({ item, onClose }) {
   const { run, pending, error } = useAction();
-  const [art, setArt] = useState(item ?? { type: "hat", style: "cap", color: "#2f6fde", color2: "#1d4693" });
+  const [art, setArt] = useState(item ?? { type: "shirt", style: "tee", color: "#2f6fde", color2: "#1d4693" });
   const submit = (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
@@ -63,7 +63,7 @@ function ItemForm({ item, onClose }) {
         <ItemArt item={{ name: "Preview", ...art }} className="w-40 h-40 mx-auto bg-neutral-800 rounded-lg p-3 mb-4" />
         {!item && (
           <div className="grid grid-cols-2 gap-x-3">
-            <Label text="Type"><select className={input} value={art.type} onChange={(e) => setArt({ ...art, type: e.target.value, style: ITEM_TYPES[e.target.value].styles[0] })}>{Object.entries(ITEM_TYPES).map(([k, t]) => <option key={k} value={k}>{t.one}</option>)}</select></Label>
+            <Label text="Type"><select className={input} value={art.type} onChange={(e) => setArt({ ...art, type: e.target.value, style: ITEM_TYPES[e.target.value].styles[0] })}>{MADE_HERE.map((k) => <option key={k} value={k}>{ITEM_TYPES[k].one}</option>)}</select></Label>
             <Label text="Style"><select className={input} value={art.style} onChange={(e) => setArt({ ...art, style: e.target.value })}>{ITEM_TYPES[art.type].styles.map((s) => <option key={s} value={s}>{title(s)}</option>)}</select></Label>
             <Label text="Main Color"><input type="color" className="w-full h-10 bg-transparent" value={art.color} onChange={(e) => setArt({ ...art, color: e.target.value })} /></Label>
             <Label text="Second Color"><input type="color" className="w-full h-10 bg-transparent" value={art.color2} onChange={(e) => setArt({ ...art, color2: e.target.value })} /></Label>

@@ -17,7 +17,7 @@ function Toggle({ on, label, disabled, onClick }) {
 
 const Person = ({ user }) => (
   <div className="flex items-center gap-3">
-    <span className="relative w-10 h-10 shrink-0"><span className="block w-10 h-10 rounded-full overflow-hidden bg-[#33363d]"><Avatar view="head" skin={user.skin_color} className="w-full h-full" label="" /></span>{user.online && <span title="Online now" className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#15161a]" />}</span>
+    <span className="relative w-10 h-10 shrink-0"><span className="block w-10 h-10 rounded-full overflow-hidden bg-[#33363d]"><Avatar view="head" skin={user.skin_color} className="w-full h-full" label="" /></span>{user.online && <span title="Online now" className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#191a1f]" />}</span>
     <div className="min-w-0"><Link href={`/users/${user.id}/profile`} className="font-bold">{user.display_name}</Link>{user.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}<div className="text-sm text-gray-400">@{user.username}{user.banned && <span className="text-red-400 font-bold ml-2">Suspended</span>}</div></div>
   </div>
 );
@@ -25,7 +25,7 @@ const Person = ({ user }) => (
 function UserRow({ user }) {
   const { run, pending, error } = useAction();
   return (
-    <tr className="border-t border-[#26282e]">
+    <tr className="border-t border-[#2a2c35]">
       <td className={cell}><Person user={user} /></td>
       <td className={cell}>{shortDate(user.created_at)}</td>
       <td className={`${cell} font-bold`}>{commas(user.robux)}</td>
@@ -46,7 +46,7 @@ function UserRow({ user }) {
 function StaffRow({ user, isOwner }) {
   const { run, pending, error } = useAction();
   return (
-    <tr className="border-t border-[#26282e]">
+    <tr className="border-t border-[#2a2c35]">
       <td className={cell}><Person user={user} /></td>
       <td className={cell}>{user.is_owner ? "Founder" : user.is_admin ? "Admin" : "Member"}</td>
       <td className={cell}>
@@ -60,7 +60,7 @@ function StaffRow({ user, isOwner }) {
 function GroupRow({ group }) {
   const { run, pending, error } = useAction();
   return (
-    <tr className="border-t border-[#26282e]">
+    <tr className="border-t border-[#2a2c35]">
       <td className={cell}><div className="flex items-center gap-3"><GroupIcon group={group} className="w-10 h-10" /><Link href={`/groups/${group.id}`} className="font-bold">{group.name}</Link></div></td>
       <td className={cell}><Link href={`/users/${group.owner_id}/profile`}>{group.owner_name}</Link></td>
       <td className={cell}>{commas(group.members)}</td>
@@ -74,7 +74,7 @@ function ListingRow({ row, kind }) {
   const { run, pending, error } = useAction();
   const on = kind === "item" ? row.on_sale : row.is_public;
   return (
-    <tr className="border-t border-[#26282e]">
+    <tr className="border-t border-[#2a2c35]">
       <td className={cell}>{row.id}</td>
       <td className={cell}><Link href={kind === "item" ? itemHref(row) : experienceHref(row)} className="font-bold">{row.name}</Link></td>
       <td className={cell}><Link href={`/users/${row.creator_id}/profile`}>{row.creator_name}</Link></td>
@@ -91,7 +91,7 @@ function ListingRow({ row, kind }) {
         </td>
       )}
       <td className={cell}>
-        <Toggle on={on} label={kind === "item" ? "On Sale" : "Public"} disabled={pending} onClick={() => run(() => adminSetListing({ kind, id: row.id, on: !on }))} />
+        <Toggle on={on} label={kind === "item" ? (row.removed ? "Removed" : "On Sale") : "Public"} disabled={pending} onClick={() => run(() => adminSetListing({ kind, id: row.id, on: !on }))} />
         {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
       </td>
     </tr>
@@ -101,7 +101,7 @@ function ListingRow({ row, kind }) {
 function ReportRow({ row }) {
   const { run, pending, error } = useAction();
   return (
-    <tr className="border-t border-[#26282e]">
+    <tr className="border-t border-[#2a2c35]">
       <td className={cell}>{row.id}</td>
       <td className={cell}>{row.user_id ? <Link href={`/users/${row.user_id}/profile`} className="font-bold">{row.user_name}</Link> : "--"}</td>
       <td className={cell}><Link href={`/users/${row.reporter_id}/profile`}>{row.reporter_name}</Link></td>
@@ -131,7 +131,7 @@ function CodeForm() {
 }
 
 const CodeRow = ({ row }) => (
-  <tr className="border-t border-[#26282e]">
+  <tr className="border-t border-[#2a2c35]">
     <td className={`${cell} font-bold`}>{row.code}</td><td className={cell}><Price price={row.amount} /></td>
     <td className={cell}>{commas(row.uses_left)}</td><td className={cell}>{shortDate(row.created_at)}</td>
   </tr>
@@ -139,7 +139,7 @@ const CodeRow = ({ row }) => (
 
 export default function AdminTable({ tab, rows, isOwner }) {
   const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified", ""], staff: ["User", "Role", ""], groups: ["Community", "Owner", "Members", "Verified", ""], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
-  const empty = !rows.length && <div className="bg-[#15161a] border border-[#26282e] rounded-2xl p-8 text-center text-gray-300">No results.</div>;
+  const empty = !rows.length && <div className="bg-[#191a1f] border border-[#2a2c35] rounded-2xl p-8 text-center text-gray-300">No results.</div>;
   const show = (row) => {
     if (tab === "users") return <UserRow key={row.id} user={row} />;
     if (tab === "staff") return <StaffRow key={row.id} user={row} isOwner={isOwner} />;
@@ -152,7 +152,7 @@ export default function AdminTable({ tab, rows, isOwner }) {
     <>
     {tab === "codes" && <CodeForm />}
     {empty || (
-    <div className="bg-[#15161a] border border-[#26282e] rounded-2xl overflow-x-auto">
+    <div className="bg-[#191a1f] border border-[#2a2c35] rounded-2xl overflow-x-auto">
       <table className="w-full text-left">
         <thead><tr>{heads.map((h) => <th key={h} className="p-3 text-sm text-gray-400">{h}</th>)}</tr></thead>
         <tbody>{rows.map(show)}</tbody>

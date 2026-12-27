@@ -19,11 +19,11 @@ export default async function GamePage({ params }) {
   if (!experience) notFound();
   const scores = await getLeaderboard(id);
   return (
-    <div className="max-w-5xl px-4 md:px-0 md:ml-56 mt-5">
-      <div className="flex flex-col lg:flex-row">
-        <ExperienceArt experience={experience} wide className="w-full max-w-[640px] aspect-video shrink-0 bg-neutral-600" />
-        <div className="mt-3 lg:mt-0 lg:ml-5 flex flex-col flex-grow min-w-0">
-          <span className="text-3xl font-black break-words">{experience.name}</span>
+    <div className="max-w-[970px] mx-auto px-4 pt-6">
+      <div className="flex flex-col xl:flex-row gap-6">
+        <ExperienceArt experience={experience} wide className="w-full xl:w-[600px] aspect-video shrink-0 rounded-xl" />
+        <div className="flex flex-col flex-grow min-w-0">
+          <h1 className="break-words">{experience.name}</h1>
           <span className=" text-gray-400 font-semibold">
             By
             <Link href={`/users/${experience.creator_id}/profile`} className="text-white ml-1">
@@ -35,14 +35,14 @@ export default async function GamePage({ params }) {
             All Ages
           </span>
 
-          <div className="flex flex-col mt-auto">
+          <div className="flex flex-col mt-auto pt-5">
             <Link
               href={`/play/${id}`}
               prefetch={false}
               aria-label={`Play ${experience.name}`}
-              className="bg-emerald-500 w-full rounded-xl p-3 text-4xl text-center hover:no-underline hover:brightness-110"
+              className="bg-emerald-600 w-full h-[52px] rounded-[10px] text-[17px] font-bold flex items-center justify-center gap-2.5 hover:no-underline hover:brightness-90"
             >
-              ▶
+              <svg viewBox="0 0 15 18" className="w-[15px] h-[18px]" aria-hidden="true"><path d="M0 0l15 9L0 18z" fill="currentColor" /></svg>Play
             </Link>
             <div className="mt-3">
               <FavoriteButton key={String(experience.favorited)} kind="experience" id={experience.id} favorited={experience.favorited} count={experience.favorites} />
