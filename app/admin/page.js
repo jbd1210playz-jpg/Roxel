@@ -1,47 +1,77 @@
+import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBars, faFlag, faGamepad, faGear, faHouse, faMagnifyingGlass, faTicket, faUser, faUserShield, faUsers } from "@fortawesome/free-solid-svg-icons";
 import AdminTable from "./AdminTable";
 import { commas } from "../lib/catalog";
 import { getAdminData, getMe } from "../lib/data";
-import { button, input } from "../_roxel/styles";
+import { backgroundStyle } from "../lib/themes";
 
 export const metadata = { title: "Admin" };
 
-const TABS = { users: "Users", items: "Avatar Items", experiences: "Experiences", reports: "Reports", codes: "Codes" };
+// tab: [name, icon, big number, two small numbers]
+const TABS = {
+  users: ["Users", faUser, "users", [["online", "Online now"], ["verified", "Verified"]]],
+  staff: ["Staff & Roles", faUserShield, "staff", [["users", "Users"]]],
+  items: ["Asset Moderation", faBars, "items", [["on_sale", "On sale"], ["purchases", "Purchases"]]],
+  experiences: ["Experiences", faGamepad, "experiences", [["public", "Public"]]],
+  groups: ["Groups", faUsers, "groups", [["verified_groups", "Verified"]]],
+  reports: ["Reports", faFlag, "reports", [["all_reports", "All time"]]],
+  codes: ["Codes", faTicket, "codes", [["redeemed", "Redeemed"]]],
+};
 
 export default async function AdminPage({ searchParams }) {
   const me = await getMe();
   if (!me) redirect("/login");
-  if (!me.is_admin) notFound();
+  if (!me.is_admin && !me.is_owner) notFound();
   const params = await searchParams;
   const tab = Object.hasOwn(TABS, params.tab ?? "") ? params.tab : "users";
   const keyword = typeof params.keyword === "string" ? params.keyword.trim().slice(0, 60) : "";
   const page = Math.min(Math.max(parseInt(params.page, 10) || 1, 1), 10000);
   const { stats, rows, hasMore } = await getAdminData({ tab, keyword, page });
   const link = (n) => `/admin?${new URLSearchParams({ tab, keyword, page: n })}`;
+  const [name, icon, big, small] = TABS[tab];
+  const nav = "flex items-center gap-3 px-4 py-3 rounded-xl font-medium hover:no-underline whitespace-nowrap";
 
   return (
-    <div className="px-6 pt-5 max-w-6xl mx-auto">
-      <h1 className="font-black text-3xl mb-4">Admin</h1>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        {Object.entries({ Users: stats.users, "Avatar Items": stats.items, Experiences: stats.experiences, Purchases: stats.purchases }).map(([name, value]) => (
-          <div key={name} className="section rounded-lg p-4"><div className="text-gray-400 text-sm font-medium">{name}</div><div className="text-2xl font-bold">{commas(value)}</div></div>
-        ))}
-      </div>
-      <div className="section grid grid-cols-5 font-medium text-center">
-        {Object.entries(TABS).map(([key, name]) => (
-          <Link key={key} href={`/admin?tab=${key}`} className={`p-2 hover:no-underline ${tab === key ? "about-boxshadow" : "hover-about-boxshadow"}`}>{name}</Link>
-        ))}
-      </div>
-      <form className="flex gap-2 my-4" action="/admin">
-        <input type="hidden" name="tab" value={tab} />
-        <input key={`${tab}${keyword}`} name="keyword" defaultValue={keyword} placeholder={`Search ${TABS[tab].toLowerCase()}`} aria-label="Search" className={input} />
-        <button className={button.outline}>Search</button>
-      </form>
-      <AdminTable tab={tab} rows={rows} myId={me.id} />
-      <div className="flex justify-center gap-6 mt-5 font-medium">
-        {page > 1 && <Link href={link(page - 1)}>‹ Previous</Link>}
-        {hasMore && <Link href={link(page + 1)}>Next ›</Link>}
+    <div className="fixed inset-0 z-50 bg-[#0d0e12] flex flex-col">
+      <header className="h-[62px] shrink-0 border-b border-[#1f2127] flex items-center gap-4 px-4 md:px-6">
+        <Link href="/home" className="shrink-0 md:w-[210px]"><Image src="/roxel-logo-dark.svg" width={118} height={30} alt="Roxel" /></Link>
+        <form action="/admin" role="search" className="flex-1 max-w-xl relative">
+          <input type="hidden" name="tab" value={tab === "staff" ? "staff" : "users"} />
+          <FontAwesomeIcon icon={faMagnifyingGlass} className="absolute left-4 top-3 text-gray-400" />
+          <input key={keyword} name="keyword" defaultValue={["users", "staff"].includes(tab) ? keyword : ""} placeholder="Search for a user" aria-label="Search for a user" className="w-full bg-[#0a0b0e] border border-[#3a3d46] rounded-xl py-2 pl-11 pr-3 placeholder:text-gray-500" />
+        </form>
+        <Link href="/my/account" className="ml-auto text-gray-300 hidden sm:block"><FontAwesomeIcon icon={faGear} className="mr-2" />Account settings</Link>
+      </header>
+      <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+        <nav aria-label="Admin" className="md:w-[234px] shrink-0 border-b md:border-b-0 md:border-r border-[#1f2127] p-3 flex md:flex-col gap-1 overflow-x-auto">
+          <Link href="/home" className={`${nav} text-gray-300`}><FontAwesomeIcon icon={faHouse} className="w-5" />Back to website</Link>
+          <div className="hidden md:block border-t border-[#26282e] my-2" />
+          {Object.entries(TABS).map(([key, [label, glyph]]) => (
+            <Link key={key} href={`/admin?tab=${key}`} aria-current={tab === key ? "page" : undefined} className={`${nav} ${tab === key ? "bg-[#22242f] text-white" : "text-gray-300 hover:bg-[#17181d]"}`}><FontAwesomeIcon icon={glyph} className="w-5" />{label}{key === "reports" && stats.reports > 0 && <span className="ml-auto bg-red-500 rounded-full px-2 text-xs font-bold text-white">{stats.reports}</span>}</Link>
+          ))}
+        </nav>
+        <main className="flex-1 min-w-0 overflow-y-auto p-5 md:p-10" style={{ ...backgroundStyle("grid"), backgroundColor: "#0d0e12" }}>
+          <h1 className="text-3xl font-black flex items-center gap-3">{name}<span className="bg-red-500 rounded-full px-3 py-1 text-sm font-bold">{me.is_owner ? "Owner" : "Admin"}</span></h1>
+          <div className="bg-[#15161a] border border-[#26282e] rounded-2xl mt-6 max-w-xl overflow-hidden">
+            <div className="p-7">
+              <div className="text-sm font-bold tracking-widest text-gray-400 uppercase"><FontAwesomeIcon icon={icon} className="mr-3" />{tab === "reports" ? "Open reports" : name}</div>
+              <div className="text-5xl font-black tracking-wider mt-3">{commas(stats[big])}</div>
+            </div>
+            <div className="bg-[#1b1d26] px-7 py-3 flex gap-8 text-sm">{small.map(([key, label]) => <span key={key}><b className="tracking-wider">{commas(stats[key])}</b> <span className="text-gray-400 uppercase tracking-wider ml-1">{label}</span></span>)}</div>
+          </div>
+          {!["users", "staff"].includes(tab) && (
+            <form action="/admin" className="mt-6 max-w-xl"><input type="hidden" name="tab" value={tab} /><input key={keyword} name="keyword" defaultValue={keyword} placeholder={`Search ${name.toLowerCase()}`} aria-label={`Search ${name}`} className="w-full bg-[#0a0b0e] border border-[#3a3d46] rounded-xl py-2 px-4 placeholder:text-gray-500" /></form>
+          )}
+          {tab === "staff" && <p className="text-gray-400 mt-6">{me.is_owner ? "Search for someone above to make them an admin." : "Only the owner can change staff."}</p>}
+          <div className="mt-6"><AdminTable tab={tab} rows={rows} isOwner={me.is_owner} /></div>
+          <div className="flex justify-center gap-6 mt-5 font-medium">
+            {page > 1 && <Link href={link(page - 1)}>‹ Previous</Link>}
+            {hasMore && <Link href={link(page + 1)}>Next ›</Link>}
+          </div>
+        </main>
       </div>
     </div>
   );

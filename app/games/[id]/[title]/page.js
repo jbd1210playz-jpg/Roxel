@@ -1,11 +1,10 @@
-import NoticeButton from "@/app/_roxel/NoticeButton";
 import Link from "next/link";
 import GameTabs from "./Tabs";
 import React from "react";
 import { notFound } from "next/navigation";
 import ExperienceArt from "@/app/_roxel/ExperienceArt";
 import FavoriteButton from "@/app/_roxel/FavoriteButton";
-import { getExperience, getMe, toId } from "@/app/lib/data";
+import { getExperience, getLeaderboard, getMe, toId } from "@/app/lib/data";
 
 
 export async function generateMetadata({ params }) {
@@ -18,11 +17,12 @@ export default async function GamePage({ params }) {
   const me = await getMe();
   const experience = id && await getExperience(id, me?.id);
   if (!experience) notFound();
+  const scores = await getLeaderboard(id);
   return (
-    <div className="max-w-5xl ml-56 mt-5">
-      <div className="flex">
-        <ExperienceArt experience={experience} wide className="w-[640px] h-[360px] shrink-0 bg-neutral-600" />
-        <div className="ml-5 flex flex-col flex-grow min-w-0">
+    <div className="max-w-5xl px-4 md:px-0 md:ml-56 mt-5">
+      <div className="flex flex-col lg:flex-row">
+        <ExperienceArt experience={experience} wide className="w-full max-w-[640px] aspect-video shrink-0 bg-neutral-600" />
+        <div className="mt-3 lg:mt-0 lg:ml-5 flex flex-col flex-grow min-w-0">
           <span className="text-3xl font-black break-words">{experience.name}</span>
           <span className=" text-gray-400 font-semibold">
             By
@@ -36,13 +36,13 @@ export default async function GamePage({ params }) {
           </span>
 
           <div className="flex flex-col mt-auto">
-            <NoticeButton
-              title="Play"
-              notice="There is nothing to play here yet. Roxel experiences are listings only for now."
-              className="bg-emerald-500 w-full rounded-xl p-3 text-4xl"
+            <Link
+              href={`/play/${id}`}
+              aria-label={`Play ${experience.name}`}
+              className="bg-emerald-500 w-full rounded-xl p-3 text-4xl text-center hover:no-underline hover:brightness-110"
             >
               ▶
-            </NoticeButton>
+            </Link>
             <div className="mt-3">
               <FavoriteButton key={String(experience.favorited)} kind="experience" id={experience.id} favorited={experience.favorited} count={experience.favorites} />
             </div>
@@ -51,6 +51,15 @@ export default async function GamePage({ params }) {
       </div>
 
       <GameTabs experience={experience} />
+
+      {scores.length > 0 && (
+        <div className="mt-6">
+          <div className="font-bold text-2xl mb-2">Top Scores</div>
+          <ol className="section rounded-lg divide-y divide-gray-600">
+            {scores.map((s, i) => <li key={s.id} className="flex p-3 gap-4"><span className="w-6 text-gray-400">{i + 1}</span><Link href={`/users/${s.id}/profile`} className="flex-1 font-medium truncate">{s.display_name}</Link><b>{s.best.toLocaleString("en-US")}</b></li>)}
+          </ol>
+        </div>
+      )}
 
     </div>
   );

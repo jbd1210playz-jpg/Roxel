@@ -1,19 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import Avatar3D from "@/app/_roxel/Avatar3D";
+import { backgroundStyle } from "@/app/lib/themes";
 import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
 import { itemHref } from "@/app/_roxel/cards";
 import { useState } from "react";
 
-export default function AvatarPreviewer({ skin, items }) {
+export default function AvatarPreviewer({ skin, items, stage }) {
     const [avatarPreviewMode, setAvatarPreviewMode] = useState('3D');
 
     return (
         <>
         <span className="text-xl font-bold">Currently Wearing</span>
-        <div className="grid grid-cols-2 mt-2">
-          <div className="bg-neutral-900 h-[300px] flex flex-col">
-            <div className="max-w-lg w-full flex">
+        <div className="grid md:grid-cols-2 mt-2">
+          <div className="bg-neutral-900 h-[300px] flex flex-col relative" style={backgroundStyle(stage)}>
+            <div className="max-w-lg w-full flex absolute z-10 right-0">
               <button
                 type="button"
                 className="w-12 ml-auto mr-3 mt-3 p-2 bg-white rounded-md text-black font-medium"
@@ -22,8 +24,8 @@ export default function AvatarPreviewer({ skin, items }) {
                 {(avatarPreviewMode === '3D') ? '2D' : '3D'}
               </button>
             </div>
-            <div className="3d-container h-full w-full min-h-0 flex justify-center pb-3">
-              <Avatar skin={skin} items={items} className={`h-full ${avatarPreviewMode === '3D' ? 'avatar-sway' : ''}`} />
+            <div className="3d-container h-full w-full min-h-0 flex justify-center">
+              {avatarPreviewMode === '3D' ? <Avatar3D skin={skin} items={items} className="w-full h-full" /> : <Avatar skin={skin} items={items} className="h-full py-2" />}
             </div>
           </div>
           <div className="bg-neutral-700 py-7">

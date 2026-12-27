@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Avatar from "./_roxel/Avatar";
 
 export default function NotFound() {
   return (
@@ -35,11 +35,16 @@ export default function NotFound() {
           </div>
         </div>
         <div>
-          <Image
-            src="https://images.rbxcdn.com/9281912c23312bc0d08ab750afa588cc.png"
-            height={300}
-            width={300}
-            alt=""
+          <Avatar
+            view="full"
+            label="A confused builder"
+            items={[
+              { type: "face", style: "surprised", color: "#26282c", color2: "#b8404c" },
+              { type: "hat", style: "cap", color: "#e8b13c", color2: "#c98a1e" },
+              { type: "shirt", style: "jacket", color: "#33383f", color2: "#e8e4da" },
+              { type: "pants", style: "jeans", color: "#3a5f95", color2: "#28456f" },
+            ]}
+            className="w-[300px] h-[300px]"
           />
         </div>
       </div>

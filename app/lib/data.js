@@ -10,11 +10,11 @@ const like = (text) => (text ? `%${text.replace(/[\\%_]/g, "\\$&")}%` : null);
 // Route params arrive as text; anything that isn't a sane id is "not found".
 export const toId = (value) => (/^[1-9]\d{0,8}$/.test(String(value)) ? Number(value) : null);
 
-const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color,
+const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color, u.theme,
   u.inventory_privacy, u.friend_privacy, u.created_at,
   COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
-    'color', i.color, 'color2', i.color2) ORDER BY i.type)
-    FROM equipped q JOIN items i ON i.id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
+    'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust) ORDER BY i.type)
+    FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
 const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
   (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites`;
@@ -24,7 +24,10 @@ export const getMe = cache(async () => {
   const session = await auth();
   const id = session?.userData?.id;
   if (!id) return null;
-  const [me] = await db()(`SELECT ${USER_FIELDS}, u.robux, u.email FROM users u WHERE u.id = $1`, [id]);
+  const [me] = await db()(`SELECT ${USER_FIELDS}, u.robux, u.email,
+      (u.is_owner OR (u.is_admin AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner) AND u.id = (SELECT min(id) FROM users WHERE is_admin))) AS is_owner,
+      (u.last_seen IS NULL OR u.last_seen < now() - interval '3 minutes') AS stale FROM users u WHERE u.id = $1`, [id]);
+  if (me?.stale) await db()`UPDATE users SET last_seen = now() WHERE id = ${me.id}`.catch(() => {});
   return me ?? null;
 });
 
@@ -118,8 +121,9 @@ export const canSeeInventory = async (viewer, user) => {
 
 export const getOutfits = (userId) => db()`
   SELECT o.id, o.name, o.skin_color, COALESCE((
-    SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2))
-    FROM items i WHERE i.id = ANY(o.item_ids)), '[]'::json) AS items
+    SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2,
+      'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust))
+    FROM items i JOIN inventory v ON v.item_id = i.id AND v.user_id = o.user_id WHERE i.id = ANY(o.item_ids)), '[]'::json) AS items
   FROM outfits o WHERE o.user_id = ${userId} ORDER BY o.id DESC`;
 
 export const getFavoriteItems = (userId) => db()(`SELECT ${ITEM_FIELDS} FROM item_favorites f
@@ -180,36 +184,51 @@ export const getMessages = (userId, box) => db()(`SELECT m.*, u.display_name, u.
   WHERE ${box === "sent" ? "m.sender_id" : "m.recipient_id"} = $1 ORDER BY m.id DESC LIMIT 100`, [userId]);
 
 const GROUP_FIELDS = `g.*, o.display_name AS owner_name,
-  (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id) AS members`;
+  (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id AND NOT m.pending) AS members`;
 
 export const getGroups = ({ userId = null, keyword = "" }) => db()(`SELECT ${GROUP_FIELDS}
   FROM groups g JOIN users o ON o.id = g.owner_id
-  WHERE ($1::int IS NULL OR g.id IN (SELECT group_id FROM group_members WHERE user_id = $1))
+  WHERE ($1::int IS NULL OR g.id IN (SELECT group_id FROM group_members WHERE user_id = $1 AND NOT pending))
     AND ($2::text IS NULL OR g.name ILIKE $2)
   ORDER BY members DESC, g.id LIMIT 60`, [userId, like(keyword)]);
 
 export async function getGroup(id, viewerId = null) {
   const [group] = await db()(`SELECT ${GROUP_FIELDS},
-      EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = $2) AS joined
+      (SELECT CASE WHEN m.pending THEN 'pending' WHEN m.is_officer OR g.owner_id = m.user_id THEN 'staff' ELSE 'member' END
+        FROM group_members m WHERE m.group_id = g.id AND m.user_id = $2) AS mine
     FROM groups g JOIN users o ON o.id = g.owner_id WHERE g.id = $1`, [id, viewerId]);
   if (!group) return null;
-  group.people = await db()(`SELECT ${USER_FIELDS} FROM group_members m JOIN users u ON u.id = m.user_id
-    WHERE m.group_id = $1 ORDER BY m.joined_at LIMIT 60`, [id]);
+  const people = await db()(`SELECT ${USER_FIELDS}, m.is_officer, m.pending FROM group_members m JOIN users u ON u.id = m.user_id
+    WHERE m.group_id = $1 ORDER BY u.id = $2 DESC, m.is_officer DESC, m.joined_at LIMIT 100`, [id, group.owner_id]);
+  group.people = people.filter((p) => !p.pending);
+  group.requests = group.mine === "staff" ? people.filter((p) => p.pending) : [];
   return group;
 }
 
+export const getLeaderboard = (experienceId) => db()`
+  SELECT s.best, u.id, u.display_name FROM scores s JOIN users u ON u.id = s.user_id
+  WHERE s.experience_id = ${experienceId} ORDER BY s.best DESC, s.updated_at LIMIT 10`;
+
 export async function getAdminData({ tab, keyword, page }) {
   const [stats] = await db()`SELECT
-    (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM items) AS items,
-    (SELECT count(*)::int FROM experiences) AS experiences,
-    (SELECT count(*)::int FROM transactions WHERE kind = 'purchase') AS purchases`;
+    (SELECT count(*)::int FROM users) AS users, (SELECT count(*)::int FROM users WHERE is_verified) AS verified,
+    (SELECT count(*)::int FROM users WHERE last_seen > now() - interval '5 minutes') AS online,
+    (SELECT count(*)::int FROM users WHERE is_admin) AS staff,
+    (SELECT count(*)::int FROM items) AS items, (SELECT count(*)::int FROM items WHERE on_sale) AS on_sale,
+    (SELECT count(*)::int FROM transactions WHERE kind = 'purchase') AS purchases,
+    (SELECT count(*)::int FROM experiences) AS experiences, (SELECT count(*)::int FROM experiences WHERE is_public) AS public,
+    (SELECT count(*)::int FROM groups) AS groups, (SELECT count(*)::int FROM groups WHERE is_verified) AS verified_groups,
+    (SELECT count(*)::int FROM reports WHERE NOT resolved) AS reports, (SELECT count(*)::int FROM reports) AS all_reports,
+    (SELECT count(*)::int FROM redeem_codes) AS codes, (SELECT count(*)::int FROM redemptions) AS redeemed`;
+  const people = `SELECT id, username, display_name, skin_color, robux, is_verified, is_admin, is_owner, created_at, last_seen > now() - interval '5 minutes' AS online FROM users`;
   const query = {
-    users: `SELECT id, username, display_name, robux, is_verified, is_admin, created_at FROM users
-      WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
+    users: `${people} WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
+    staff: `${people} WHERE (is_admin AND $1::text IS NULL) OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY is_owner DESC, is_admin DESC, id`,
     items: `SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
       WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY i.id DESC`,
     experiences: `SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
       WHERE $1::text IS NULL OR e.name ILIKE $1 ORDER BY e.id DESC`,
+    groups: `SELECT ${GROUP_FIELDS} FROM groups g JOIN users o ON o.id = g.owner_id WHERE $1::text IS NULL OR g.name ILIKE $1 ORDER BY g.id DESC`,
     reports: `SELECT r.*, a.display_name AS reporter_name, b.display_name AS user_name
       FROM reports r JOIN users a ON a.id = r.reporter_id LEFT JOIN users b ON b.id = r.user_id
       WHERE $1::text IS NULL OR r.comment ILIKE $1 OR b.username ILIKE $1 ORDER BY r.resolved, r.id DESC`,

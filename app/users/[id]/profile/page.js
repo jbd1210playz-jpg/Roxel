@@ -9,6 +9,7 @@ import { notFound } from 'next/navigation';
 import Avatar from '@/app/_roxel/Avatar';
 import FriendButtons from '@/app/_roxel/FriendButtons';
 import { ExperienceCard, ItemCard, UserCard } from '@/app/_roxel/cards';
+import { backgroundStyle } from '@/app/lib/themes';
 import { commas, compact } from '@/app/lib/catalog';
 import {
   getCreations, getFavoriteExperiences, getGroups, getMe, getPeople, getProfile, getRelation, toId,
@@ -39,9 +40,9 @@ export default async function UserProfile({ params, searchParams }) {
   const isVerified = profileUser.is_verified;
 
   return (
-    <div className="max-w-5xl mx-auto mt-4">
-      <div className="section p-4">
-        <div className="flex">
+    <div className="max-w-5xl mx-auto mt-4 px-3 md:px-0">
+      <div className="section p-4" style={backgroundStyle(profileUser.theme.banner, { dim: true })}>
+        <div className="flex flex-wrap gap-y-3">
           <div
             className="w-32 h-32 rounded-full overflow-hidden bg-[#656668]"
           >
@@ -117,7 +118,7 @@ export default async function UserProfile({ params, searchParams }) {
       </div>
 
       <div className="mt-4">
-        <AvatarPreviewer skin={profileUser.skin_color} items={profileUser.worn} />
+        <AvatarPreviewer stage={profileUser.theme.stage} skin={profileUser.skin_color} items={profileUser.worn} />
       </div>
 
       <div className="mt-4">

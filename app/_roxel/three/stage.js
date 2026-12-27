@@ -1,0 +1,98 @@
+// Lighting plus still pictures. One shared renderer draws every thumbnail on the site.
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { buildFigure, pose } from "./figure";
+import { loadModels } from "./models";
+
+export function setUpLight(scene, renderer, { shadows = false } = {}) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.55;
+  pmrem.dispose();
+  const key = new THREE.DirectionalLight("#fff4e6", 2.1);
+  key.position.set(1.6, 3.2, 2.6);
+  if (shadows) {
+    key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0006; key.shadow.normalBias = 0.01;
+    Object.assign(key.shadow.camera, { left: -1.4, right: 1.4, top: 2.2, bottom: -0.6, near: 0.5, far: 8 });
+  }
+  const rim = new THREE.DirectionalLight("#bcd4ff", 1.5);
+  rim.position.set(-2.2, 2.4, -2.4);
+  scene.add(key, rim);
+  return { key, rim };
+}
+
+export function makeRenderer(options) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, ...options });
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.setClearColor(0, 0);
+  return renderer;
+}
+
+// view: [look-at height, distance out, half height shown, turn, camera lift, sideways]
+const VIEWS = {
+  full: [0.9, 0.98, 0.28, 0.12], head: [1.665, 0.205, 0.3, 0.1], hat: [1.77, 0.22, 0.5, 0.18], hair: [1.7, 0.2, 0.5, 0.12],
+  face: [1.675, 0.15, 0.2, 0.02], shirt: [1.23, 0.36, 0.35, 0.1], pants: [0.6, 0.54, 0.4, 0.1], back: [1.12, 0.66, Math.PI - 0.45, 0.12],
+};
+const MANNEQUIN = "#8d939c";
+const PARTS = { hat: ["head"], hair: ["head"], face: ["head", "face"], shirt: ["body", "arms", "head"], pants: ["legs", "body"], back: ["body", "arms", "head", "legs"] };
+
+let shared;
+function studio() {
+  if (shared) return shared;
+  const renderer = makeRenderer({ preserveDrawingBuffer: true });
+  renderer.setSize(320, 320, false);
+  const scene = new THREE.Scene();
+  setUpLight(scene, renderer);
+  shared = { renderer, scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20) };
+  return shared;
+}
+
+const pictures = new Map(), waiting = [];
+let busy = false;
+
+function draw({ skin, items, view, item }) {
+  const { renderer, scene, camera } = studio();
+  const figure = item ? buildFigure({ skin: MANNEQUIN, items: [item], only: PARTS[item.type] }) : buildFigure({ skin, items });
+  const [y, half, turn, lift] = VIEWS[item ? item.type : view];
+  pose(figure, { t: 0.4 });
+  const tall = (item ? [item] : items).some((i) => i.type === "hat" && i.style === "wizard");
+  const wings = item?.type === "back" && item.style === "wings";
+  const h = half * (tall && view !== "full" && (item || view === "head") ? 1.28 : 1) * (wings ? 0.92 : 1) * (tall && !item && view === "full" ? 1.1 : 1), cy = y + (tall && (item || view === "head") ? half * 0.3 : 0) + (wings ? 0.1 : 0) + (tall && !item && view === "full" ? 0.1 : 0);
+  Object.assign(camera, { left: -h, right: h, top: h, bottom: -h });
+  camera.position.set(Math.sin(turn) * 4, cy + lift * 4, Math.cos(turn) * 4);
+  camera.lookAt(0, cy, 0);
+  camera.updateProjectionMatrix();
+  scene.add(figure.group);
+  renderer.render(scene, camera);
+  scene.remove(figure.group);
+  return renderer.domElement.toDataURL("image/webp", 0.92);
+}
+
+async function next() {
+  const job = waiting.shift();
+  if (!job) { busy = false; return; }
+  const [key, spec, done] = job;
+  try {
+    if (!pictures.has(key)) {
+      await loadModels(spec.item ? [spec.item] : spec.items);
+      if (pictures.size > 400) pictures.delete(pictures.keys().next().value);
+      pictures.set(key, draw(spec));
+    }
+    done(pictures.get(key));
+  } catch (error) {
+    console.error("Could not draw picture:", error.message);
+    done(null);
+  }
+  setTimeout(next, 0);
+}
+
+export function picture(spec, done) {
+  const slim = (i) => [i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, JSON.stringify(i.adjust ?? 0)].join();
+  const key = spec.item ? `i${slim(spec.item)}` : `a${spec.skin}|${spec.view}|${spec.items.map(slim).sort().join(";")}`;
+  if (pictures.has(key)) { done(pictures.get(key)); return () => {}; }
+  const job = [key, spec, done];
+  waiting.push(job);
+  if (!busy) { busy = true; setTimeout(next, 0); }
+  return () => { const i = waiting.indexOf(job); if (i >= 0) waiting.splice(i, 1); };
+}

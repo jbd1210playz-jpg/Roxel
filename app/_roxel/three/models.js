@@ -1,0 +1,59 @@
+// Uploaded meshes (.obj or .glb) for hats, hair, faces and back items.
+import * as THREE from "three";
+
+const ready = new Map(), loading = new Map();
+const keyOf = (i) => `${i.type}|${i.mesh_id}|${i.texture_id}`;
+
+// Where each kind of item sits: size to fit, then which edge to line up. [width, height, place(box, group)]
+const FIT = {
+  hat: [0.28, 0.36, (b, g) => { g.position.y += 0.058 - b.min.y; }],
+  hair: [0.25, 0.34, (b, g) => { g.position.y += 0.168 - b.max.y; }],
+  face: [0.19, 0.2, (b, g) => { g.position.y += 0.015 - (b.min.y + b.max.y) / 2; g.position.z += 0.122 - b.max.z; }],
+  back: [0.75, 0.8, (b, g) => { g.position.y += 0.25 - (b.min.y + b.max.y) / 2; g.position.z += -0.108 - b.max.z; }],
+};
+
+async function load(item) {
+  const file = await fetch(`/api/assets/${item.mesh_id}`);
+  if (!file.ok) throw new Error(`mesh ${file.status}`);
+  const data = await file.arrayBuffer(), glb = new DataView(data).getUint32(0, true) === 0x46546c67;
+  let root;
+  if (glb) {
+    const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
+    root = (await new GLTFLoader().parseAsync(data, "")).scene;
+  } else {
+    const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
+    root = new OBJLoader().parse(new TextDecoder().decode(data));
+    root.rotation.y = Math.PI; // OBJ exports usually face away from us
+  }
+  let map = null;
+  if (item.texture_id) {
+    map = await new THREE.TextureLoader().loadAsync(`/api/assets/${item.texture_id}`);
+    map.colorSpace = THREE.SRGBColorSpace; map.flipY = !glb; map.anisotropy = 4;
+  }
+  const holder = new THREE.Group();
+  holder.add(root);
+  root.traverse((m) => {
+    if (!m.isMesh) return;
+    if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
+    m.castShadow = m.receiveShadow = true;
+    if (map || !glb) m.material = new THREE.MeshStandardMaterial({ map, color: map ? "#ffffff" : "#b8bdc6", roughness: 0.6, alphaTest: map ? 0.4 : 0, side: THREE.DoubleSide });
+  });
+  const box = new THREE.Box3().setFromObject(holder), size = box.getSize(new THREE.Vector3());
+  if (!Number.isFinite(size.x) || size.length() === 0) throw new Error("empty mesh");
+  const [wide, high, place] = FIT[item.type];
+  root.scale.multiplyScalar(Math.min(wide / Math.max(size.x, size.z), high / size.y));
+  box.setFromObject(holder);
+  const mid = box.getCenter(new THREE.Vector3());
+  root.position.x -= mid.x; root.position.z -= mid.z;
+  place(new THREE.Box3().setFromObject(holder), root);
+  return holder;
+}
+
+export async function loadModels(items) {
+  await Promise.all(items.filter((i) => i.mesh_id && FIT[i.type] && !ready.has(keyOf(i))).map((i) => {
+    const key = keyOf(i);
+    if (!loading.has(key)) loading.set(key, load(i).then((m) => ready.set(key, m)).catch((error) => { console.warn("Could not load item model:", error.message); }).finally(() => loading.delete(key)));
+    return loading.get(key);
+  }));
+}
+export const model = (item) => ready.get(keyOf(item))?.clone() ?? null;

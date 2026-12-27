@@ -38,7 +38,7 @@ export default function GameTabs({ experience }) {
           Content Maturity <span className="ml-3 text-gray-300 font-medium">N/A</span>
         </div>
 
-        <div className="mt-5 border-y border-gray-500 py-3 flex">
+        <div className="mt-5 border-y border-gray-500 py-3 flex gap-x-4 overflow-x-auto">
           <div className="flex flex-col text-center flex-grow">
             <span className="text-sm font-semibold text-gray-400">Active</span>
             <span className="text-white text-base">{commas(experience.playing)}</span>

@@ -21,14 +21,14 @@ export default async function Header() {
             />
           </Link>
         </div>
-        <div className="pl-3 flex">
+        <div className="pl-3 hidden md:flex">
           <NavItem href="/chart">Charts</NavItem>
           <NavItem href="/catalog">Marketplace</NavItem>
           <NavItem href="/create">Create</NavItem>
           <NavItem href="/upgrades/robux">Rox</NavItem>
         </div>
 
-        <div className="ml-5 flex items-center">
+        <div className="ml-5 hidden md:flex items-center">
           <ClientWrapper />
         </div>
       </div>

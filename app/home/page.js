@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function Home() {
   return (
-    <div className="pl-16">
+    <div className="md:pl-16">
       <div className="font-black text-3xl mb-3 p-3">Home</div>
       <div className="px-3 max-w-5xl">
         <Container title="Friends (?)" href="users/friends">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import Avatar, { ItemArt } from "./Avatar";
+import Emblem from "./Emblem";
 import ExperienceArt from "./ExperienceArt";
 import Price from "./Rox";
 import { compact, slugify } from "../lib/catalog";
@@ -56,22 +57,13 @@ export function UserCard({ user, children }) {
   );
 }
 
-export function GroupIcon({ group, className = "" }) {
-  const hue = (group.id * 67) % 360;
-  return (
-    <svg viewBox="0 0 100 100" className={className} role="img" aria-label={group.name}>
-      <rect width="100" height="100" fill={`hsl(${hue} 45% 32%)`} />
-      <circle cx="50" cy="50" r="34" fill={`hsl(${(hue + 40) % 360} 60% 60%)`} />
-      <text x="50" y="64" textAnchor="middle" fontSize="40" fontWeight="800" fill="#fff">{[...group.name][0].toUpperCase()}</text>
-    </svg>
-  );
-}
+export const GroupIcon = ({ group, className }) => <Emblem name={group.name} look={group.look} className={className} />;
 
 export function GroupCard({ group }) {
   return (
     <Link href={`/groups/${group.id}`} className="w-[150px] hover:no-underline">
       <GroupIcon group={group} className="w-[150px] h-[150px] rounded-lg" />
-      <div className="font-bold mt-1 truncate">{group.name}</div>
+      <div className="font-bold mt-1 truncate">{group.name}{group.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}</div>
       <div className="text-xs text-gray-400">{group.members} {group.members === 1 ? "member" : "members"}</div>
     </Link>
   );

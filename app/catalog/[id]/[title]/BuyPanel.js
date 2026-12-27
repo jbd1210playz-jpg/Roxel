@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
+import Avatar3D from "@/app/_roxel/Avatar3D";
+import { ItemArt } from "@/app/_roxel/Avatar";
 import Price from "@/app/_roxel/Rox";
 import { buyItem, setEquipped } from "@/app/lib/roxel-actions";
 import { ErrorText, Modal, button, useAction } from "@/app/_roxel/ui";
@@ -12,7 +13,7 @@ export function ItemPreview({ item, skin, worn }) {
   return (
     <div className="section rounded-lg aspect-square p-6 relative">
       {trying
-        ? <Avatar skin={skin} items={[...worn.filter((w) => w.type !== item.type), item]} className="w-full h-full" label={`Avatar wearing ${item.name}`} />
+        ? <Avatar3D skin={skin} items={[...worn.filter((w) => w.type !== item.type), item]} className="w-full h-full" label={`Avatar wearing ${item.name}`} />
         : <ItemArt item={item} className="w-full h-full" />}
       <button type="button" className={`${trying ? button.chipOn : button.chip} absolute bottom-4 right-4`} aria-pressed={trying} onClick={() => setTrying(!trying)}>
         {trying ? "Take Off" : "Try On"}

@@ -1,0 +1,130 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faArrowUp, faHand } from "@fortawesome/free-solid-svg-icons";
+import { button } from "@/app/_roxel/styles";
+import { commas } from "@/app/lib/catalog";
+import { recordVisit, saveScore } from "@/app/lib/roxel-actions";
+
+const KEYS = { KeyW: ["y", 1], ArrowUp: ["y", 1], KeyS: ["y", -1], ArrowDown: ["y", -1], KeyA: ["x", -1], ArrowLeft: ["x", -1], KeyD: ["x", 1], ArrowRight: ["x", 1] };
+
+export default function Player({ experience, look, back, signedIn }) {
+  const router = useRouter();
+  const holder = useRef(null), run = useRef(null), counted = useRef(false);
+  const [round, setRound] = useState(0);
+  const [hud, setHud] = useState({});
+  const [menu, setMenu] = useState(false);
+  const [best, setBest] = useState(null);
+  const [touch, setTouch] = useState(false);
+  const [stick, setStick] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const start = useRef({ experience, look }); // the game keeps its first copy, so a page refresh can't restart it
+
+  useEffect(() => { setTouch(window.matchMedia("(pointer: coarse)").matches); if (!counted.current) { counted.current = true; recordVisit(experience.id); } }, [experience.id]);
+
+  useEffect(() => {
+    let gone = false;
+    setHud({}); setBest(null); setMenu(false);
+    import("@/app/_roxel/game/engine").then(({ startGame }) => startGame({ holder: holder.current, ...start.current, onHud: setHud, cancelled: () => gone })).then((game) => {
+      if (!game) return;
+      run.current = game;
+      if (process.env.NODE_ENV !== "production" || window.location.hash === "#test") window.roxelGame = run.current;
+    }).catch((error) => { console.error("Could not start the game:", error.message); setFailed(true); });
+    return () => { gone = true; run.current?.stop(); run.current = null; };
+  }, [round]);
+
+  useEffect(() => {
+    const held = new Set();
+    const apply = () => { const input = run.current?.input; if (!input) return; const sum = { x: 0, y: 0 }; held.forEach((k) => { const [axis, way] = KEYS[k] ?? []; if (axis) sum[axis] += way; }); input.x = Math.sign(sum.x); input.y = Math.sign(sum.y); input.jump = held.has("Space"); };
+    const down = (e) => {
+      if (e.target.closest?.("button,input,textarea,a") && e.code !== "Escape") { if (e.code === "Space" || e.code === "Enter") return; }
+      if (e.code === "Escape") { setMenu((m) => !m); return; }
+      if (e.code === "KeyE" && run.current && !e.repeat) run.current.input.act = true;
+      if (KEYS[e.code] || e.code === "Space") { held.add(e.code); apply(); e.preventDefault(); }
+    };
+    const up = (e) => { held.delete(e.code); apply(); };
+    const clear = () => { held.clear(); apply(); };
+    window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", clear);
+    return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", clear); };
+  }, []);
+
+  useEffect(() => { run.current?.pause(menu); }, [menu]);
+  useEffect(() => {
+    if (!hud.over || !signedIn) return;
+    saveScore({ experienceId: experience.id, points: hud.points }).then((r) => { if (r?.ok) setBest(r.best); }).catch(() => {});
+  }, [hud.over, hud.points, signedIn, experience.id]);
+
+  // Left side of a touch screen is the joystick, everything else turns the camera.
+  const fingers = useRef(new Map());
+  const pointerDown = (e) => {
+    const left = e.pointerType !== "mouse" && e.clientX < window.innerWidth * 0.42;
+    fingers.current.set(e.pointerId, { left, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now() });
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (left) setStick({ x: e.clientX, y: e.clientY, dx: 0, dy: 0 });
+  };
+  const pointerMove = (e) => {
+    const f = fingers.current.get(e.pointerId), r = run.current;
+    if (!f || !r) return;
+    if (f.left) {
+      const dx = e.clientX - f.x0, dy = e.clientY - f.y0, d = Math.hypot(dx, dy) || 1, k = Math.min(d, 48) / d;
+      r.input.x = (dx * k) / 48; r.input.y = (-dy * k) / 48;
+      setStick({ x: f.x0, y: f.y0, dx: dx * k, dy: dy * k });
+    } else {
+      r.cam.yaw -= (e.clientX - f.x) * 0.0055; r.cam.pitch = Math.max(-0.25, Math.min(1.25, r.cam.pitch + (e.clientY - f.y) * 0.004));
+      f.x = e.clientX; f.y = e.clientY;
+    }
+  };
+  const pointerUp = (e) => {
+    const f = fingers.current.get(e.pointerId);
+    fingers.current.delete(e.pointerId);
+    if (!f || !run.current) return;
+    if (f.left) { run.current.input.x = run.current.input.y = 0; setStick(null); } else if (e.pointerType === "mouse" && performance.now() - f.t < 220) run.current.input.act = true;
+  };
+  const zoom = (e) => { if (run.current) run.current.cam.distance = Math.max(3, Math.min(12, run.current.cam.distance + e.deltaY * 0.005)); };
+  const hold = (on) => (e) => { e.preventDefault(); if (run.current) run.current.input.jump = on; };
+  const racing = experience.genre === "Racing";
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-black select-none overflow-hidden touch-none" data-game>
+      <div ref={holder} className="absolute inset-0 [&>canvas]:block" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onWheel={zoom} onContextMenu={(e) => e.preventDefault()} />
+      {!hud.goal && !failed && <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191b1d]"><div className="text-2xl font-bold">{experience.name}</div><div className="text-gray-400 mt-2">Loading…</div></div>}
+      {failed && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#191b1d] p-6 text-center"><div>This device couldn&apos;t start 3D graphics.</div><button type="button" className={button.outline} onClick={() => router.push(back)}>Go back</button></div>}
+
+      <div className="absolute top-0 inset-x-0 p-3 pt-[max(12px,env(safe-area-inset-top))] flex items-start gap-3 pointer-events-none">
+        <button type="button" aria-label="Menu" className="pointer-events-auto bg-black bg-opacity-60 rounded-lg w-11 h-11 text-xl shrink-0" onClick={() => setMenu(true)}>☰</button>
+        {hud.goal && <div className="bg-black bg-opacity-55 rounded-lg px-3 py-2 min-w-0"><div className="font-bold text-sm">{hud.goal}</div>{hud.hint && <div className="text-xs text-gray-300">{hud.hint}</div>}</div>}
+        <div className="ml-auto text-right bg-black bg-opacity-55 rounded-lg px-3 py-2 shrink-0" aria-live="off">{hud.time && <div className="font-black text-lg leading-tight tabular-nums">{hud.time}</div>}{hud.progress && <div className="text-sm">{hud.progress}</div>}</div>
+      </div>
+      {hud.message && !hud.over && <div className="absolute top-1/4 inset-x-0 text-center text-4xl font-black pointer-events-none" style={{ textShadow: "0 2px 12px #000a" }}>{hud.message}</div>}
+
+      {touch && !hud.over && (
+        <>
+          <div className="absolute pointer-events-none w-28 h-28 rounded-full border-2 border-white border-opacity-50 bg-black bg-opacity-25" style={stick ? { left: stick.x - 56, top: stick.y - 56 } : { left: 32, bottom: 40 }}>
+            <div className="absolute w-12 h-12 rounded-full bg-white bg-opacity-60 left-8 top-8" style={{ transform: `translate(${stick?.dx ?? 0}px,${stick?.dy ?? 0}px)` }} />
+          </div>
+          <div className="absolute right-6 bottom-10 flex items-end gap-4">
+            {hud.canAct && <button type="button" aria-label="Push" className="w-16 h-16 rounded-full bg-white bg-opacity-30 text-2xl" onPointerDown={(e) => { e.preventDefault(); if (run.current) run.current.input.act = true; }}><FontAwesomeIcon icon={faHand} /></button>}
+            {!racing && <button type="button" aria-label="Jump" className="w-20 h-20 rounded-full bg-white bg-opacity-30 text-3xl" onPointerDown={hold(true)} onPointerUp={hold(false)} onPointerCancel={hold(false)} onPointerLeave={hold(false)}><FontAwesomeIcon icon={faArrowUp} /></button>}
+          </div>
+        </>
+      )}
+      {!touch && hud.goal && !hud.over && <div className="absolute bottom-3 left-3 text-xs bg-black bg-opacity-50 rounded px-2 py-1 pointer-events-none">{racing ? "WASD or arrows to drive" : "WASD or arrows to move · Space to jump · drag to look"} · Esc for menu</div>}
+
+      {(menu || hud.over) && (
+        <div className="absolute inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-label={hud.over ? "Game over" : "Paused"} className="bg-[#2b2e33] rounded-xl p-6 w-full max-w-sm text-center">
+            <div className="text-2xl font-black">{hud.over ? hud.title : "Paused"}</div>
+            {hud.over && <><div className="text-5xl font-black my-3">{commas(hud.points)}</div><div className="text-gray-300 text-sm">{signedIn ? (best === null ? "Saving score…" : best > hud.points ? `Your best is ${commas(best)}` : "Your best score!") : "Log in to save your scores."}</div></>}
+            <div className="flex flex-col gap-2 mt-5">
+              {!hud.over && <button type="button" autoFocus className={button.primary} onClick={() => setMenu(false)}>Keep playing</button>}
+              <button type="button" className={hud.over ? button.primary : button.outline} onClick={() => setRound(round + 1)}>{hud.over ? "Play again" : "Restart"}</button>
+              <button type="button" className={button.outline} onClick={() => { router.push(back); }}>Leave</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

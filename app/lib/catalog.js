@@ -8,6 +8,10 @@ export const ITEM_TYPES = {
   back: { label: "Back", one: "Back accessory", styles: ["wings", "cape", "backpack"] },
 };
 
+// What the figure needs to draw an item.
+export const drawable = ({ type, style, color, color2, mesh_id, texture_id, icon_id, adjust }) => ({ type, style, color, color2, ...(mesh_id && { mesh_id, texture_id, icon_id }), ...(adjust && { adjust }) });
+export const adjustable = (item) => ["hat", "hair", "back"].includes(item.type) || (item.type === "face" && (item.style === "shades" || Boolean(item.mesh_id)));
+
 export const SKIN_COLORS = [
   "#fbe0c8", "#f0c9a4", "#e8b48c", "#c98a5e", "#a86c43", "#8d5a3b", "#5f3b26", "#3f2719",
   "#9aa7b8", "#8fd3a8", "#7fb5f0", "#b79bea", "#f2a0b9", "#f4d35e",

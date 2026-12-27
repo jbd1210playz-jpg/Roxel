@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AccentPicker, BackgroundPicker } from "@/app/_roxel/BackgroundPicker";
+import { accentStyle, backgroundStyle } from "@/app/lib/themes";
 import { ErrorText, Label, button, input, useAction } from "@/app/_roxel/ui";
 import { shortDate } from "@/app/lib/catalog";
-import { changePassword, savePrivacy, saveProfile } from "@/app/lib/roxel-actions";
+import { saveAppearance, changePassword, savePrivacy, saveProfile } from "@/app/lib/roxel-actions";
 
-const TABS = { info: "Account Info", security: "Security", privacy: "Privacy" };
+const TABS = { info: "Account Info", security: "Security", privacy: "Privacy", appearance: "Appearance" };
 
 function Form({ children, onSave, submit = "Save" }) {
   const { run, pending, error } = useAction();
@@ -24,6 +26,32 @@ function Form({ children, onSave, submit = "Save" }) {
         <span role="status" className="text-emerald-400 text-sm">{saved && "Saved"}</span>
       </div>
     </form>
+  );
+}
+
+function Appearance({ me }) {
+  const { run, pending, error } = useAction();
+  const [look, setLook] = useState({ site: "", banner: "", stage: "", accent: "", ...me.theme });
+  const [saved, setSaved] = useState(false);
+  const set = (key) => (value) => { setSaved(false); setLook({ ...look, [key]: value }); };
+  return (
+    <div>
+      <div className="rounded-lg overflow-hidden border border-gray-600 mb-5 bg-[#232527] p-3" style={{ ...backgroundStyle(look.site, { dim: true }), ...accentStyle(look.accent) }} data-accent={look.accent ? "" : undefined}>
+        <div className="text-xs text-gray-300 mb-2">Preview</div>
+        <div className="rounded-md bg-[#393b3d] p-3 flex items-center gap-3" style={backgroundStyle(look.banner, { dim: true })}>
+          <span className="w-14 h-14 rounded-full bg-neutral-900" style={backgroundStyle(look.stage)} />
+          <span className="font-bold flex-1">{me.display_name}</span>
+          <span className="bg-emerald-600 rounded-lg px-3 py-1 text-sm font-medium">Button</span>
+        </div>
+      </div>
+      <BackgroundPicker label="Site background (only you see this)" value={look.site} onChange={set("site")} />
+      <BackgroundPicker label="Profile banner (everyone sees this)" value={look.banner} onChange={set("banner")} />
+      <BackgroundPicker label="Behind your avatar (everyone sees this)" value={look.stage} onChange={set("stage")} />
+      <AccentPicker value={look.accent} onChange={set("accent")} />
+      <ErrorText>{error}</ErrorText>
+      <button type="button" disabled={pending} className={button.primary} onClick={() => run(() => saveAppearance(look), () => setSaved(true))}>{pending ? "Saving…" : "Save"}</button>
+      <span role="status" className="text-emerald-400 text-sm ml-3">{saved && "Saved"}</span>
+    </div>
   );
 }
 
@@ -71,6 +99,7 @@ export default function Settings({ me }) {
               <div className="border-t border-gray-500 mt-6 pt-4"><a href="/logout" className={`${button.outline} inline-block hover:no-underline`}>Log Out</a></div>
             </>
           )}
+          {tab === "appearance" && <Appearance me={me} />}
           {tab === "privacy" && (
             <Form onSave={(f) => savePrivacy(f)}>
               <Label text="Who can see my inventory?">

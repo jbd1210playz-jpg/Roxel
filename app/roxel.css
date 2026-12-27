@@ -7,13 +7,22 @@
   background-size: contain;
 }
 
-@keyframes avatar-sway {
-  0%, 100% { transform: perspective(700px) rotateY(-28deg); }
-  50% { transform: perspective(700px) rotateY(28deg); }
-}
+/* Appearance settings. Nothing here applies until someone picks a background or color. */
+[data-accent] .bg-emerald-600, [data-accent] .bg-emerald-500 { background-color: var(--accent); color: var(--accent-ink); }
+[data-accent] .border-emerald-500 { border-color: var(--accent); }
+[data-themed] .section { background-color: rgb(24 26 30 / 0.66); }
 
-.avatar-sway { animation: avatar-sway 6s ease-in-out infinite; }
+.roxel-slider { appearance: none; height: 24px; background: transparent; cursor: pointer; }
+.roxel-slider::-webkit-slider-runnable-track { height: 7px; border-radius: 4px; background: linear-gradient(90deg, #fff var(--fill), #26282d var(--fill)); }
+.roxel-slider::-moz-range-track { height: 7px; border-radius: 4px; background: linear-gradient(90deg, #fff var(--fill), #26282d var(--fill)); }
+.roxel-slider::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -4px; border-radius: 50%; background: #fff; }
+.roxel-slider::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: #fff; }
 
-@media (prefers-reduced-motion: reduce) {
-  .avatar-sway { animation: none; }
+/* Phones: existing six-across rows scroll sideways instead of being squashed. */
+@media (max-width: 767px) {
+  .grid.grid-cols-6 { display: flex; overflow-x: auto; }
+  .grid.grid-cols-6 > * { flex-shrink: 0; min-width: 130px; }
+  footer { height: auto !important; padding: 0 16px 24px; }
+  footer .justify-between { flex-wrap: wrap; justify-content: center; gap: 8px 0; }
+  .header { padding-top: env(safe-area-inset-top); }
 }

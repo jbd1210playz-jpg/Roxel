@@ -1,4 +1,5 @@
 
+import PhoneNav from "./_roxel/PhoneNav";
 import ChatMenu from "./_chatmenu/ChatMenu";
 import Footer from "./Footer";
 import GlobalAlert from "./GlobalAlert";
@@ -7,12 +8,18 @@ import "./icons.css";
 import "./roxel.css";
 import Header from "./Header/Header";
 import Sidebar from "./_sidebar/Sidebar";
+import { getMe } from "./lib/data";
+import { accentStyle, backgroundStyle } from "./lib/themes";
 
 import { config } from '@fortawesome/fontawesome-svg-core'
 import '@fortawesome/fontawesome-svg-core/styles.css'
 config.autoAddCss = false
 
+export const viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#191b1d" };
+
 export const metadata = {
+  icons: { apple: "/icon-192.png" },
+  appleWebApp: { capable: true, title: "Roxel", statusBarStyle: "black" },
   title: {
     template: "%s - Roxel",
     default: "Roxel",
@@ -20,16 +27,20 @@ export const metadata = {
 }
 
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const theme = (await getMe().catch(() => null))?.theme ?? {};
   return (
     <html lang="en">
       <body
         className={`antialiased`}
+        style={{ ...backgroundStyle(theme.site, { dim: true }), backgroundAttachment: theme.site ? "fixed" : undefined, ...accentStyle(theme.accent) }}
+        data-themed={theme.site ? "" : undefined}
+        data-accent={theme.accent ? "" : undefined}
       >
         <Header />
         <div className="flex">
           <Sidebar />
-          <div className="overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100vh-42px)] flex-1">
+          <div className="overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-42px)] flex-1 min-w-0 pb-[72px] md:pb-0">
             <GlobalAlert
               type="info"
               content="This is a test alert!"
@@ -40,7 +51,8 @@ export default function RootLayout({ children }) {
             <Footer />
           </div>
         </div>
-        <ChatMenu />
+        <div className="hidden md:block"><ChatMenu /></div>
+        <PhoneNav />
       </body>
     </html>
   );

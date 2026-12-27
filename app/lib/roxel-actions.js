@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db, getMe } from "./data";
+import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
@@ -11,7 +12,7 @@ import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./cat
 const id = z.coerce.number().int().positive().max(999999999);
 const refresh = () => revalidatePath("/", "layout");
 
-function action(schema, run, { admin = false } = {}) {
+function action(schema, run, { admin = false, quiet = false } = {}) {
   return async (input) => {
     try {
       const me = await getMe();
@@ -20,7 +21,7 @@ function action(schema, run, { admin = false } = {}) {
       const parsed = schema.safeParse(input);
       if (!parsed.success) return { error: parsed.error.issues[0].message };
       const result = await run(me, parsed.data, db());
-      if (!result?.error) refresh();
+      if (!result?.error && !quiet) refresh();
       return result ?? { ok: true };
     } catch (error) {
       console.error("Action failed:", error.message);
@@ -113,6 +114,13 @@ const equip = action(z.object({ itemId: id, on: z.boolean() }), async (me, { ite
 });
 export async function setEquipped(input) { return equip(input); }
 
+const three = z.array(z.number().min(-1).max(1)).length(3);
+const fit = action(z.object({ itemId: id, adjust: z.object({ p: three, r: three, s: three }).nullable() }), async (me, { itemId, adjust }, sql) => {
+  const rows = await sql`UPDATE inventory SET adjust = ${adjust && JSON.stringify(adjust)}::jsonb WHERE user_id = ${me.id} AND item_id = ${itemId} RETURNING item_id`;
+  return rows.length ? { ok: true } : { error: "You don't own that item." };
+});
+export async function saveAdjust(input) { return fit(input); }
+
 const skin = action(z.enum(SKIN_COLORS), async (me, color, sql) => {
   await sql`UPDATE users SET skin_color = ${color} WHERE id = ${me.id}`;
 });
@@ -188,13 +196,18 @@ export async function savePrivacy(input) { return privacy(input); }
 
 const password = action(z.object({
   current: z.string().min(1, "Enter your current password."),
-  next: z.string().min(6, "New password needs at least 6 characters.").max(72, "New password can be up to 72 characters."),
+  next: z.string().min(15, "New password needs at least 15 characters.").max(72, "New password can be up to 72 characters."),
 }), async (me, { current, next }, sql) => {
   const [row] = await sql`SELECT password FROM users WHERE id = ${me.id}`;
   if (!(await bcrypt.compare(current, row.password))) return { error: "Current password is wrong." };
   await sql`UPDATE users SET password = ${await bcrypt.hash(next, 10)} WHERE id = ${me.id}`;
 });
 export async function changePassword(input) { return password(input); }
+
+const background = z.string().refine(isBackground, "Pick a background.");
+const appearance = action(z.object({ site: background, banner: background, stage: background, accent: z.string().refine(isAccent, "Pick a color.") }),
+  async (me, theme, sql) => { await sql`UPDATE users SET theme = ${JSON.stringify(theme)}::jsonb WHERE id = ${me.id}`; });
+export async function saveAppearance(input) { return appearance(input); }
 
 // ---- create ----
 const name = z.string().trim().min(3, "Name needs at least 3 characters.").max(50, "Name can be up to 50 characters.");
@@ -270,7 +283,8 @@ export async function createGroup(input) { return group(input); }
 
 const membership = action(z.object({ groupId: id, on: z.boolean() }), async (me, { groupId, on }, sql) => {
   if (on) {
-    await sql`INSERT INTO group_members (group_id, user_id) VALUES (${groupId}, ${me.id}) ON CONFLICT DO NOTHING`;
+    // Joining a closed group sends a request instead.
+    await sql`INSERT INTO group_members (group_id, user_id, pending) SELECT id, ${me.id}::int, NOT is_open FROM groups WHERE id = ${groupId} ON CONFLICT DO NOTHING`;
     return { ok: true };
   }
   const rows = await sql`DELETE FROM group_members m USING groups g WHERE g.id = m.group_id AND m.group_id = ${groupId}
@@ -278,6 +292,47 @@ const membership = action(z.object({ groupId: id, on: z.boolean() }), async (me,
   return rows.length ? { ok: true } : { error: "The owner can't leave their own group." };
 });
 export async function setGroupMembership(input) { return membership(input); }
+
+const color6 = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a color.");
+const rankName = z.string().trim().min(1, "Rank names can't be empty.").max(20, "Rank names can be up to 20 characters.");
+const configure = action(z.object({
+  groupId: id, name, description, isOpen: z.boolean(),
+  look: z.object({ shape: z.enum(EMBLEM_SHAPES), symbol: z.enum(EMBLEM_SYMBOLS), color: color6, color2: color6, banner: background }),
+  ranks: z.object({ owner: rankName, officer: rankName, member: rankName }),
+}), async (me, g, sql) => {
+  try {
+    const rows = await sql`UPDATE groups SET name = ${g.name}, description = ${g.description}, is_open = ${g.isOpen},
+      look = ${JSON.stringify(g.look)}::jsonb, ranks = ${JSON.stringify(g.ranks)}::jsonb
+      WHERE id = ${g.groupId} AND owner_id = ${me.id} RETURNING id`;
+    return rows.length ? { ok: true } : { error: "Only the owner can change this group." };
+  } catch (error) {
+    if (error.code === "23505") return { error: "That group name is taken." };
+    throw error;
+  }
+});
+export async function saveGroup(input) { return configure(input); }
+
+const shout = action(z.object({ groupId: id, text: z.string().trim().max(200, "Announcements can be up to 200 characters.") }), async (me, { groupId, text }, sql) => {
+  const rows = await sql`UPDATE groups g SET shout = ${text} WHERE g.id = ${groupId} AND (g.owner_id = ${me.id}
+    OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${me.id} AND m.is_officer AND NOT m.pending)) RETURNING id`;
+  return rows.length ? { ok: true } : { error: "Only the owner and officers can post announcements." };
+});
+export async function setShout(input) { return shout(input); }
+
+const manage = action(z.object({ groupId: id, userId: id, what: z.enum(["accept", "remove", "promote", "demote"]) }), async (me, { groupId, userId, what }, sql) => {
+  const [g] = await sql`SELECT g.owner_id, COALESCE((SELECT m.is_officer AND NOT m.pending FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${me.id}), false) AS officer FROM groups g WHERE g.id = ${groupId}`;
+  const owner = g?.owner_id === me.id;
+  if (!g || !(owner || g.officer)) return { error: "You can't manage this group." };
+  if (userId === g.owner_id) return { error: "You can't change the owner." };
+  if (what === "accept") await sql`UPDATE group_members SET pending = false WHERE group_id = ${groupId} AND user_id = ${userId}`;
+  else if (what === "remove") {
+    const rows = await sql`DELETE FROM group_members WHERE group_id = ${groupId} AND user_id = ${userId} AND (${owner}::boolean OR NOT is_officer) RETURNING 1`;
+    if (!rows.length) return { error: "Only the owner can remove an officer." };
+  } else if (!owner) return { error: "Only the owner can change ranks." };
+  else await sql`UPDATE group_members SET is_officer = ${what === "promote"} WHERE group_id = ${groupId} AND user_id = ${userId} AND NOT pending`;
+  return { ok: true };
+});
+export async function manageMember(input) { return manage(input); }
 
 const report = action(z.object({
   userId: id.nullable(), subject: z.string().refine((s) => REPORT_SUBJECTS.includes(s), "Please select a category."),
@@ -310,6 +365,23 @@ const redeem = action(codeText, async (me, code, sql) => {
 });
 export async function redeemCode(code) { return redeem(code); }
 
+// ---- playing ----
+// Signed-out visitors can play too, so this one doesn't need an account.
+export async function recordVisit(experienceId) {
+  const parsed = id.safeParse(experienceId);
+  if (!parsed.success) return;
+  try { await db()`UPDATE experiences SET visits = LEAST(visits::bigint + 1, 2000000000) WHERE id = ${parsed.data} AND is_public`; }
+  catch (error) { console.error("Could not count visit:", error.message); }
+}
+
+const score = action(z.object({ experienceId: id, points: z.number().int().min(0).max(1000000) }), async (me, { experienceId, points }, sql) => {
+  const [row] = await sql`INSERT INTO scores (user_id, experience_id, best)
+    SELECT ${me.id}::int, id, ${points}::int FROM experiences WHERE id = ${experienceId} AND (is_public OR creator_id = ${me.id})
+    ON CONFLICT (user_id, experience_id) DO UPDATE SET best = GREATEST(scores.best, EXCLUDED.best), plays = scores.plays + 1, updated_at = now() RETURNING best`;
+  return row ? { ok: true, best: row.best } : { error: "This experience is private." };
+}, { quiet: true });
+export async function saveScore(input) { return score(input); }
+
 // ---- admin ----
 const newCode = action(z.object({ code: codeText, amount: z.coerce.number().int().min(1, "Enter an amount.").max(1000000), uses: z.coerce.number().int().min(1, "Enter how many uses.").max(1000000) }),
   async (me, c, sql) => {
@@ -337,12 +409,17 @@ export async function adminAdjustRox(input) { return adjust(input); }
 
 const flag = action(z.object({ userId: id, field: z.enum(["verified", "admin"]), on: z.boolean() }),
   async (me, { userId, field, on }, sql) => {
-    if (field === "admin") {
-      if (userId === me.id) return { error: "You can't remove your own admin access." };
-      await sql`UPDATE users SET is_admin = ${on} WHERE id = ${userId}`;
-    } else await sql`UPDATE users SET is_verified = ${on} WHERE id = ${userId}`;
+    if (field === "verified") { await sql`UPDATE users SET is_verified = ${on} WHERE id = ${userId}`; return { ok: true }; }
+    if (!me.is_owner) return { error: "Only the owner can change staff." };
+    if (userId === me.id) return { error: "You can't remove your own admin access." };
+    await sql`UPDATE users SET is_admin = ${on} WHERE id = ${userId} AND NOT is_owner`;
   }, { admin: true });
 export async function adminSetFlag(input) { return flag(input); }
+
+const verifyGroup = action(z.object({ groupId: id, on: z.boolean() }), async (me, { groupId, on }, sql) => {
+  await sql`UPDATE groups SET is_verified = ${on} WHERE id = ${groupId}`;
+}, { admin: true });
+export async function adminVerifyGroup(input) { return verifyGroup(input); }
 
 const listing = action(z.object({ kind: z.enum(["item", "experience"]), id, on: z.boolean() }),
   async (me, { kind, id: target, on }, sql) => {

@@ -7,7 +7,7 @@ export default async function Sidebar() {
   const mine = (page) => (user ? `/users/${user.id}/${page}` : "/login");
 
   return (
-    <div className="w-[175px] h-[calc(100vh-42px)] bg-[#191b1d]">
+    <div className="hidden md:block w-[175px] h-[calc(100vh-42px)] bg-[#191b1d]">
       <div className="w-full border-b border-gray-600 flex items-center p-2 font-medium">
         <div
           className="placeholder-spritesheet rounded-full placeholder-avatar w-6 h-6 mr-2"

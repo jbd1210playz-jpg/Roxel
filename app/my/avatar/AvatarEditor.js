@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import Avatar3D from "@/app/_roxel/Avatar3D";
+import { backgroundStyle } from "@/app/lib/themes";
 import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
 import { itemHref } from "@/app/_roxel/cards";
 import { ErrorText, Modal, button, input, useAction } from "@/app/_roxel/ui";
-import { ITEM_TYPES, SKIN_COLORS } from "@/app/lib/catalog";
+import { ITEM_TYPES, SKIN_COLORS, adjustable } from "@/app/lib/catalog";
 import { deleteOutfit, saveOutfit, setEquipped, setSkinColor, wearOutfit } from "@/app/lib/roxel-actions";
 
 // Tab -> the sub-tabs shown under it. "skin" and "outfits" aren't item types.
@@ -15,7 +17,7 @@ const TABS = {
 };
 const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Skin Color" };
 
-export default function AvatarEditor({ skin, worn, inventory, outfits }) {
+export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) {
   const [tab, setTab] = useState("Recent");
   const [sub, setSub] = useState("all");
   const [naming, setNaming] = useState(false);
@@ -32,17 +34,20 @@ export default function AvatarEditor({ skin, worn, inventory, outfits }) {
       </div>
       <div className="flex flex-col lg:flex-row gap-6">
         <div className="lg:w-[340px] shrink-0">
-          <div className="section rounded-lg p-4">
-            <Avatar skin={skin} items={worn} className={`w-full h-[380px] ${pending ? "opacity-70" : ""}`} label="Your avatar" />
+          <div className="section rounded-lg overflow-hidden" style={backgroundStyle(stage)}>
+            <Avatar3D skin={skin} items={worn} className="w-full h-[430px]" label="Your avatar" />
           </div>
           <div className="font-bold mt-4 mb-2">Currently Wearing</div>
           {worn.length === 0 && <div className="text-sm text-gray-400">Nothing yet. Pick something you own to put it on.</div>}
           <div className="flex flex-wrap gap-2">
             {worn.map((item) => (
-              <button key={item.id} type="button" disabled={pending} title={`Take off ${item.name}`} aria-label={`Take off ${item.name}`} className="section rounded-lg w-16 h-16 p-1 hover:brightness-125"
-                onClick={() => run(() => setEquipped({ itemId: item.id, on: false }))}>
-                <ItemArt item={item} className="w-full h-full" />
-              </button>
+              <div key={item.id} className="w-16">
+                <button type="button" disabled={pending} title={`Take off ${item.name}`} aria-label={`Take off ${item.name}`} className="section rounded-lg w-16 h-16 p-1 hover:brightness-125"
+                  onClick={() => run(() => setEquipped({ itemId: item.id, on: false }))}>
+                  <ItemArt item={item} className="w-full h-full" />
+                </button>
+                {adjustable(item) && <Link href={`/my/avatar/adjust/${item.id}`} className="block text-xs text-center text-gray-300 underline">Adjust</Link>}
+              </div>
             ))}
           </div>
         </div>

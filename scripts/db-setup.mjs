@@ -156,6 +156,35 @@ const schema = [
     joined_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (group_id, user_id)
   )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS theme jsonb NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS look jsonb NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS ranks jsonb NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS shout text NOT NULL DEFAULT ''`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS is_open boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE group_members ADD COLUMN IF NOT EXISTS is_officer boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE group_members ADD COLUMN IF NOT EXISTS pending boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS is_verified boolean NOT NULL DEFAULT false`,
+  `UPDATE users SET is_owner = true WHERE NOT EXISTS (SELECT 1 FROM users WHERE is_owner) AND id = (SELECT min(id) FROM users WHERE is_admin)`,
+  `CREATE TABLE IF NOT EXISTS assets (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    mime text NOT NULL,
+    data text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS mesh_id uuid REFERENCES assets(id)`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS texture_id uuid REFERENCES assets(id)`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
+  `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
+  `CREATE TABLE IF NOT EXISTS scores (
+    user_id integer NOT NULL REFERENCES users(id),
+    experience_id integer NOT NULL REFERENCES experiences(id),
+    best integer NOT NULL,
+    plays integer NOT NULL DEFAULT 1,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, experience_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS reports (
     id serial PRIMARY KEY,
     reporter_id integer NOT NULL REFERENCES users(id),
