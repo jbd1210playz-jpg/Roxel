@@ -1,56 +1,41 @@
 "use client";
 
 import Tippy from "@tippyjs/react";
-import Image from "next/image";
 import Link from "next/link";
-import { faWrench } from "@fortawesome/free-solid-svg-icons";
+import Avatar from "../_roxel/Avatar";
+import Names from "../_roxel/Names";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faBell, faWrench } from "@fortawesome/free-solid-svg-icons";
 
 const wrench = faWrench.icon;
 
-export default function HeaderUserSection({ session, isAdmin }) {
+export default function HeaderUserSection({ session, isAdmin, me, news }) {
+    const alerts = [
+        [news.friends, "1 friend request", "friend requests", "/users/friends/friend-requests"], [news.messages, "1 new message", "new messages", "/my/messages"],
+        [news.trades, "1 trade offer", "trade offers", "/trades"], [news.joins, "1 request to join your community", "requests to join your communities", "/my/groups"],
+    ].filter(([n]) => n > 0);
     return (
         <>
-        <div className="flex items-center mr-3">
-              <Link href={`/users/${session.userData.id}/profile`} className="flex items-center">
-                <Image
-                  src="data:image/svg+xml;base64,PHN2ZyB2ZXJzaW9uPSIxLjEiIGlkPSJMYXllcl8xIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHg9IjAiIHk9IjAiIHdpZHRoPSI5MCIgaGVpZ2h0PSI5MCIgeG1sOnNwYWNlPSJwcmVzZXJ2ZSI+PHN0eWxlPi5zdDJ7ZmlsbDpub25lO3N0cm9rZTojMDAwO3N0cm9rZS13aWR0aDoyO3N0cm9rZS1saW5lY2FwOnJvdW5kO3N0cm9rZS1saW5lam9pbjpyb3VuZDtzdHJva2UtbWl0ZXJsaW1pdDoxMH08L3N0eWxlPjxnIGlkPSJ1bmFwcHJvdmVkXzFfIj48cGF0aCBpZD0iYmdfMl8iIGZpbGw9IiM2NTY2NjgiIGQ9Ik0wIDBoOTB2OTBIMHoiLz48ZyBpZD0idW5hcHByb3ZlZCIgb3BhY2l0eT0iLjMiPjxjaXJjbGUgY2xhc3M9InN0MiIgY3g9IjQ1IiBjeT0iNDguOCIgcj0iMTAiLz48cGF0aCBjbGFzcz0ic3QyIiBkPSJNMzggNDEuN2wxNCAxNC4xTTMyLjUgMjMuNWgtNHY0TTI4LjUgNjIuNXY0aDRNMjguNSAzMS44djZNMjguNSA0MnY2TTI4LjUgNTIuMnY2TTU3LjUgNjYuNWg0di00TTYxLjUgNTguMnYtNk02MS41IDQ4di02TTYxLjUgMzcuOHYtNE0zNi44IDY2LjVoNk00Ny4yIDY2LjVoNk0zNi44IDIzLjVoNk00Ny4yIDIzLjVoNE01MS40IDIzLjhMMzUuNSAzMC4xbDMuNSAzLjVNNTEuMiAyMy44djNNNTguNSAzMy44aDNtLTcuMy0zLjZ2My42aDMuNiIvPjwvZz48L2c+PC9zdmc+"
-                  width={28}
-                  height={28}
-                  className="rounded-full"
-                />
-                <span className="text-xs font-medium ml-1">
-                  @{session.userData.username}
-                </span>
-              </Link>
-              <span className="text-xs text-gray-300 ml-1">
-                13+
-              </span>
-            </div>
+        <Link href={`/users/${session.userData.id}/profile`} className="flex items-center gap-2 mr-3 text-xs font-bold hover:no-underline">
+          <span className="w-7 h-7 rounded-full overflow-hidden bg-gray-200"><Avatar view="head" skin={me.skin_color} items={me.worn} className="w-full h-full" label="" /></span>
+          <span className="hidden sm:block"><Names user={me} /></span>
+        </Link>
             <Tippy
               trigger="click"
-              className="p-0 mr-4 text-neutral-400 bg-neutral-900 text-lg h-96 w-[400px] flex flex-col"
+              className="p-0 mr-4 text-neutral-400 bg-neutral-900 w-[320px] max-h-96 overflow-y-auto"
               content={(
-                <div dangerouslySetInnerHTML={{
-                  __html: `
-                  <div class="flex flex-col h-96">
-                    <div class="flex text-xs p-3 bg-neutral-900">
-                      <span class="flex-1">Notifications</span>
-                      <a href="/my/account#/notifications" class="text-white">Settings</a>
-                    </div>
-                    <div class="p-3 bg-black bg-opacity-30 flex-grow">
-                      ${/* notifications */+`
-                    </div>
-                  </div>
-                  `}`,
-                }}
-                />
+                <div className="text-sm">
+                  <div className="flex p-3 font-bold text-white"><span className="flex-1">Notifications</span></div>
+                  {alerts.length === 0 && <div className="p-6 text-center">You&apos;re all caught up.</div>}
+                  {alerts.map(([n, one, many, href]) => <a key={href} href={href} className="block p-3 border-t border-neutral-700 text-white hover:no-underline hover:bg-white hover:bg-opacity-10">{n === 1 ? one : `${n} ${many}`}</a>)}
+                </div>
               )}
             >
-              <a
-                className="p-[2.5px] pr-[3px] rounded-lg bg-white bg-opacity-0 hover:bg-opacity-20 mr-2"
+              <button type="button" aria-label="Notifications"
+                className="relative w-8 h-8 rounded-lg bg-white bg-opacity-0 hover:bg-opacity-20 mr-2"
               >
-                <span className="icon-spritesheet icon-notification-stream" />
-              </a>
+                <FontAwesomeIcon icon={faBell} className="text-xl" />{alerts.length > 0 && <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-[11px] font-bold flex items-center justify-center">{alerts.reduce((n, a) => n + a[0], 0)}</span>}
+              </button>
             </Tippy>
             <Tippy
               trigger="click"
@@ -76,7 +61,7 @@ export default function HeaderUserSection({ session, isAdmin }) {
                 className="p-[2.5px] pr-[3px] rounded-lg hover:no-underline bg-white bg-opacity-0 hover:bg-opacity-20 flex items-center"
               >
                 <span className="icon-spritesheet-5 icon-robux" />
-                <span className="font-medium ml-1">{session.userData.robux}</span>
+                <span className="font-medium ml-1">{session.userData.robux.toLocaleString("en-US")}</span>
               </a>
             </Tippy>
             <Tippy

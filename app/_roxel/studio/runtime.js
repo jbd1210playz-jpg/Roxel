@@ -339,6 +339,7 @@ export function PlaceWorld(g, { place, look, log = () => {}, name }) {
       const pace = Math.hypot(world.v.x, world.v.z) / 16; player.speed += (Math.min(1.4, pace) - player.speed) * Math.min(1, 10 * dt);
       if (hidden.was !== world.dead) { hidden.was = world.dead; player.figure.group.visible = !world.dead; }
     },
+    die() { if (!world.dead) { world.humanoid.set("Health", 0); world.die(); } },
     stop: () => world.stop(),
   };
 }

@@ -7,7 +7,7 @@ import { button, input, useAction } from "../_roxel/ui";
 import { commas, shortDate } from "../lib/catalog";
 import Avatar from "../_roxel/Avatar";
 import { GroupIcon } from "../_roxel/cards";
-import { adminMakeLimited, adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing } from "../lib/roxel-actions";
+import { adminGroupTool, adminMakeLimited, adminSetBanner, adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing } from "../lib/roxel-actions";
 
 const cell = "p-3 align-middle";
 
@@ -64,6 +64,7 @@ function GroupRow({ group }) {
       <td className={cell}><Link href={`/users/${group.owner_id}/profile`}>{group.owner_name}</Link></td>
       <td className={cell}>{commas(group.members)}</td>
       <td className={cell}><Toggle on={group.is_verified} label={group.is_verified ? "Verified" : "Verify"} disabled={pending} onClick={() => run(() => adminVerifyGroup({ groupId: group.id, on: !group.is_verified }))} />{error && <div role="alert" className="text-red-400 text-sm">{error}</div>}</td>
+      <td className={cell}><div className="flex gap-2">{(group.icon_id || group.cover_id) && <button type="button" disabled={pending} className={`${button.outline} !py-1`} onClick={() => run(() => adminGroupTool({ groupId: group.id, what: "pictures" }))}>Remove pictures</button>}<button type="button" disabled={pending} className={`${button.outline} !py-1`} onClick={() => run(() => adminGroupTool({ groupId: group.id, what: "active" }))}>{group.active ? "Deactivate" : "Bring back"}</button></div></td>
     </tr>
   );
 }
@@ -136,7 +137,7 @@ const CodeRow = ({ row }) => (
 );
 
 export default function AdminTable({ tab, rows, isOwner }) {
-  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified"], staff: ["User", "Role", ""], groups: ["Group", "Owner", "Members", "Verified"], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
+  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified"], staff: ["User", "Role", ""], groups: ["Community", "Owner", "Members", "Verified", ""], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
   const empty = !rows.length && <div className="bg-[#15161a] border border-[#26282e] rounded-2xl p-8 text-center text-gray-300">No results.</div>;
   const show = (row) => {
     if (tab === "users") return <UserRow key={row.id} user={row} />;
@@ -158,5 +159,18 @@ export default function AdminTable({ tab, rows, isOwner }) {
     </div>
     )}
     </>
+  );
+}
+
+export function BannerForm({ banner }) {
+  const { run, pending, error } = useAction();
+  return (
+    <form className="max-w-xl flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.currentTarget)); run(() => adminSetBanner(f)); }}>
+      <label className="text-sm font-bold text-gray-300">Text<input name="text" maxLength={120} defaultValue={banner.text} className={`${input} mt-1 font-normal`} /></label>
+      <label className="text-sm font-bold text-gray-300">Link<input name="link" maxLength={200} defaultValue={banner.link} placeholder="https://" className={`${input} mt-1 font-normal`} /></label>
+      <p className="text-sm text-gray-400">Leave both empty to hide the banner.</p>
+      {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
+      <button disabled={pending} className={`${button.primary} w-fit`}>Save Banner</button>
+    </form>
   );
 }

@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBagShopping, faChartSimple, faEllipsis, faHouse, faUser } from "@fortawesome/free-solid-svg-icons";
 
 const MAIN = [["/home", "Home", faHouse], ["/charts", "Charts", faChartSimple], ["/catalog", "Shop", faBagShopping], ["/my/avatar", "Avatar", faUser]];
-const MORE = [["/search/experiences", "Search"], ["/my/messages", "Messages"], ["/users/friends", "Friends"], ["/my/groups", "Groups"], ["/create", "Create"], ["/transactions", "Transactions"], ["/redeem", "Redeem Codes"], ["/my/account", "Settings"], ["/info/help", "Help"]];
+const MORE = [["/search/experiences", "Search"], ["/my/messages", "Messages"], ["/users/friends", "Friends"], ["/my/groups", "Communities"], ["/trades", "Trade"], ["/drops", "Item Drop"], ["/upgrades/robux", "Rox"], ["/create", "Create"], ["/transactions", "Transactions"], ["/redeem", "Redeem Codes"], ["/my/account", "Settings"], ["/info/help", "Help"]];
 
 // Phones get a bottom bar in place of the sidebar.
 export default function PhoneNav() {

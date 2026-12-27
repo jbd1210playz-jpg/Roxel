@@ -30,6 +30,12 @@ export const CHART_SECTIONS = {
 };
 
 export const REPORT_SUBJECTS = ["Swearing or bullying", "Scam or account trading", "Asking for personal information", "Inappropriate content", "Something else"];
+// Reasons offered by the menu inside a game.
+export const GAME_REPORTS = ["Swearing", "Bullying or harassment", "Hate or discrimination", "Scamming", "Dating or sexual content", "Asking for personal information", "Threats or self-harm", "Cheating or exploiting", "Bad name or avatar", "Something else"];
+
+// The Christmas Calendar pays a little every day of December, and more on the 25th.
+export const calendarRox = (day) => (day === 25 ? 250 : 25);
+export const DEFAULT_BANNER = { text: "Our discord server →", link: "https://discord.gg/rodix" };
 
 export const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 

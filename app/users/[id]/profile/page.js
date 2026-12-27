@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import React from 'react';
-import ProfileGroupCarousel from './ProfileGroupCarousel';
 import RobloxBadge from './RobloxBadge';
 import Container from '@/app/Container';
 import ProfileHero from './ProfileHero';
@@ -11,7 +10,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCrown, faShieldHalved, faUser } from '@fortawesome/free-solid-svg-icons';
 import { notFound } from 'next/navigation';
 import Avatar from '@/app/_roxel/Avatar';
-import { ExperienceCard, ItemCard, UserCard } from '@/app/_roxel/cards';
+import { ExperienceCard, GroupCard, ItemCard, UserCard, roleIn } from '@/app/_roxel/cards';
 import { backgroundStyle, profilePalette } from '@/app/lib/themes';
 import { commas, compact } from '@/app/lib/catalog';
 import {
@@ -104,20 +103,16 @@ export default async function UserProfile({ params, searchParams }) {
         <WornRow items={profileUser.worn} />
       </div>
 
-      <div className="mt-8">
-        <Container title={`Friends (${profileUser.friends})`} href={`/users/${id}/friends`}>
-          <div className="flex shrink-0 overflow-auto">
-            {friends.length === 0 && <div className="text-gray-400">No friends yet.</div>}
-            {friends.map((friend) => <div key={friend.id} className="mr-5 shrink-0"><UserCard user={friend} /></div>)}
-          </div>
-        </Container>
+      <h2 className="mt-14 mb-4 text-xl font-bold"><Link href={`/users/${id}/friends`} className="hover:no-underline">Friends ({profileUser.friends})<span aria-hidden="true" className="ml-3">›</span></Link></h2>
+      <div className="flex overflow-x-auto gap-[18px] md:pl-[18px]" style={{ scrollbarWidth: 'none' }}>
+        {friends.length === 0 && <div className="text-gray-300">No friends yet.</div>}
+        {friends.map((friend) => <div key={friend.id} className="shrink-0"><UserCard user={friend} /></div>)}
       </div>
 
-      <div className="mt-2">
-        <Container title="Groups" noSeeAll>
-          { /* ^^ code custom right content (to replace see all). refer to roblox to understand */}
-          {groups.length > 0 ? <ProfileGroupCarousel groups={groups} ownerId={id} /> : <div className="text-gray-400">Not in any groups yet.</div>}
-        </Container>
+      <h2 className="mt-14 mb-4 text-xl font-bold"><Link href={isMe ? '/my/groups' : `/search/groups`} className="hover:no-underline">Communities ({groups.length})<span aria-hidden="true" className="ml-3">›</span></Link></h2>
+      <div className="flex flex-wrap gap-3 mb-14">
+        {groups.length === 0 && <div className="text-gray-300">Not in any communities yet.</div>}
+        {groups.map((g) => <GroupCard key={g.id} group={g} role={roleIn(g)} />)}
       </div>
 
       <div className="mt-3">

@@ -62,7 +62,7 @@ export default function HeaderSearch() {
           )}
         >
           <input
-            className="bg-black bg-opacity-50 pt-[2px] px-3 pl-9 font-light placeholder:text-gray-600 rounded-lg border-[1px] border-gray-700 focus:border-gray-800 w-96"
+            className="bg-black bg-opacity-50 pt-[2px] px-3 pl-9 font-light placeholder:text-gray-600 rounded-lg border-[1px] border-gray-700 focus:border-gray-800 w-[160px] lg:w-[214px]"
             onInput={(e) => {
               setSearchMenuOpen(e.target.value.length > 0);
               setSearchValue(e.target.value);

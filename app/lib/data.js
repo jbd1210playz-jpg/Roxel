@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { neon } from "@neondatabase/serverless";
 import { auth } from "@/auth";
-import { PLUS } from "./catalog";
+import { DEFAULT_BANNER, PLUS } from "./catalog";
 
 export const db = () => neon(process.env.DATABASE_URL);
 
@@ -11,7 +11,7 @@ const like = (text) => (text ? `%${text.replace(/[\\%_]/g, "\\$&")}%` : null);
 // Route params arrive as text; anything that isn't a sane id is "not found".
 export const toId = (value) => (/^[1-9]\d{0,8}$/.test(String(value)) ? Number(value) : null);
 
-const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color, u.theme, COALESCE(u.plus_until > now(), false) AS plus,
+const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, COALESCE(u.can_chat, true) AS can_chat, u.bio, u.skin_color, u.theme, COALESCE(u.plus_until > now(), false) AS plus,
   u.inventory_privacy, u.friend_privacy, u.created_at,
   COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
     'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust,
@@ -19,6 +19,7 @@ const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin
     FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
 const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.username AS creator_username, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
+  (SELECT count(*)::int FROM presence p WHERE p.experience_id = e.id AND p.seen > now() - interval '25 seconds') AS active,
   (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites,
   EXISTS (SELECT 1 FROM places p WHERE p.experience_id = e.id) AS built`;
 
@@ -243,9 +244,10 @@ export const getMessages = (userId, box) => db()(`SELECT m.*, u.display_name, u.
 const GROUP_FIELDS = `g.*, o.display_name AS owner_name,
   (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id AND NOT m.pending) AS members`;
 
-export const getGroups = ({ userId = null, keyword = "" }) => db()(`SELECT ${GROUP_FIELDS}
+export const getGroups = ({ userId = null, keyword = "" }) => db()(`SELECT ${GROUP_FIELDS}, $1::int AS for_id,
+    COALESCE((SELECT x.is_officer FROM group_members x WHERE x.group_id = g.id AND x.user_id = $1), false) AS officer
   FROM groups g JOIN users o ON o.id = g.owner_id
-  WHERE ($1::int IS NULL OR g.id IN (SELECT group_id FROM group_members WHERE user_id = $1 AND NOT pending))
+  WHERE g.active AND ($1::int IS NULL OR g.id IN (SELECT group_id FROM group_members WHERE user_id = $1 AND NOT pending))
     AND ($2::text IS NULL OR g.name ILIKE $2)
   ORDER BY members DESC, g.id LIMIT 60`, [userId, like(keyword)]);
 
@@ -253,7 +255,7 @@ export async function getGroup(id, viewerId = null) {
   const [group] = await db()(`SELECT ${GROUP_FIELDS},
       (SELECT CASE WHEN m.pending THEN 'pending' WHEN m.is_officer OR g.owner_id = m.user_id THEN 'staff' ELSE 'member' END
         FROM group_members m WHERE m.group_id = g.id AND m.user_id = $2) AS mine
-    FROM groups g JOIN users o ON o.id = g.owner_id WHERE g.id = $1`, [id, viewerId]);
+    FROM groups g JOIN users o ON o.id = g.owner_id WHERE g.id = $1 AND g.active`, [id, viewerId]);
   if (!group) return null;
   const people = await db()(`SELECT ${USER_FIELDS}, m.is_officer, m.pending FROM group_members m JOIN users u ON u.id = m.user_id
     WHERE m.group_id = $1 ORDER BY u.id = $2 DESC, m.is_officer DESC, m.joined_at LIMIT 100`, [id, group.owner_id]);
@@ -261,6 +263,52 @@ export async function getGroup(id, viewerId = null) {
   group.requests = group.mine === "staff" ? people.filter((p) => p.pending) : [];
   return group;
 }
+
+export const getGroupPosts = (groupId) => db()`SELECT p.id, p.body, p.created_at, p.user_id, u.display_name FROM group_posts p JOIN users u ON u.id = p.user_id
+  WHERE p.group_id = ${groupId} ORDER BY p.id DESC LIMIT 20`;
+export const getGroupExperiences = (groupId, page = 1) => db()(`SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
+  WHERE e.group_id = $1 AND e.is_public ORDER BY e.updated_at DESC, e.id DESC LIMIT 7 OFFSET $2`, [groupId, (page - 1) * 6]);
+export const getGroupLog = (groupId) => db()`SELECT l.id, l.what, l.created_at, l.user_id, u.display_name FROM group_log l JOIN users u ON u.id = l.user_id
+  WHERE l.group_id = ${groupId} ORDER BY l.id DESC LIMIT 100`;
+// New members for each of the last 8 weeks, oldest first.
+export const getGroupGrowth = (groupId) => db()`SELECT w AS week, (SELECT count(*)::int FROM group_members m WHERE m.group_id = ${groupId} AND NOT m.pending
+    AND m.joined_at > now() - (w + 1) * interval '7 days' AND m.joined_at <= now() - w * interval '7 days') AS joined
+  FROM generate_series(7, 0, -1) w`;
+
+// ---- inside a game ----
+export const getHere = (experienceId, viewerId) => db()(`SELECT ${USER_FIELDS}, p.spot,
+    EXISTS (SELECT 1 FROM friendships f WHERE f.accepted AND LEAST(f.requester_id, f.addressee_id) = LEAST(u.id, $2::int) AND GREATEST(f.requester_id, f.addressee_id) = GREATEST(u.id, $2::int)) AS friend
+  FROM presence p JOIN users u ON u.id = p.user_id
+  WHERE p.experience_id = $1 AND p.user_id <> $2 AND p.seen > now() - interval '12 seconds' ORDER BY p.user_id LIMIT 40`, [experienceId, viewerId]);
+export const getChat = (experienceId, viewerId, after) => db()`SELECT * FROM (
+    SELECT m.id, m.channel, m.body, m.user_id, u.display_name FROM chat_messages m JOIN users u ON u.id = m.user_id
+    WHERE m.id > ${after} AND m.created_at > now() - interval '1 hour' AND (m.channel = 'global' OR (m.channel = 'here' AND m.experience_id = ${experienceId})
+      OR (m.channel = 'friends' AND (m.user_id = ${viewerId} OR EXISTS (SELECT 1 FROM friendships f WHERE f.accepted
+        AND LEAST(f.requester_id, f.addressee_id) = LEAST(m.user_id, ${viewerId}::int) AND GREATEST(f.requester_id, f.addressee_id) = GREATEST(m.user_id, ${viewerId}::int)))))
+    ORDER BY m.id DESC LIMIT 60) latest ORDER BY id`;
+export const getFriendsForInvite = (userId) => db()`SELECT u.id, u.display_name, u.skin_color, COALESCE(u.last_seen > now() - interval '5 minutes', false) AS online,
+    (SELECT e.name FROM presence p JOIN experiences e ON e.id = p.experience_id WHERE p.user_id = u.id AND p.seen > now() - interval '25 seconds' AND e.is_public) AS playing
+  FROM users u WHERE u.id IN (SELECT CASE WHEN requester_id = ${userId} THEN addressee_id ELSE requester_id END FROM friendships WHERE accepted AND ${userId} IN (requester_id, addressee_id))
+  ORDER BY u.last_seen DESC NULLS LAST LIMIT 50`;
+
+// ---- home, bell, drops ----
+export const getRecommended = (limit = 20) => db()(`SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
+  WHERE e.is_public ORDER BY active DESC, e.playing DESC, e.id LIMIT $1`, [limit]);
+export async function getNews(userId) {
+  const [row] = await db()`SELECT (SELECT count(*)::int FROM friendships WHERE NOT accepted AND addressee_id = ${userId}) AS friends,
+    (SELECT count(*)::int FROM messages WHERE NOT is_read AND recipient_id = ${userId}) AS messages,
+    (SELECT count(*)::int FROM trades WHERE status = 'pending' AND recipient_id = ${userId}) AS trades,
+    (SELECT count(*)::int FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.pending AND g.active AND g.owner_id = ${userId}) AS joins`;
+  return row;
+}
+export const getDrops = () => db()(`SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
+  WHERE i.limited IS NOT NULL ORDER BY (i.on_sale AND i.minted < i.limited) DESC, i.created_at DESC, i.id DESC LIMIT 60`);
+export async function getCalendar(userId) {
+  const [row] = await db()`SELECT to_char(today, 'YYYY-MM-DD') AS today, COALESCE((SELECT json_agg(extract(day FROM c.day)::int) FROM calendar_claims c
+    WHERE c.user_id = ${userId} AND date_trunc('month', c.day) = date_trunc('month', today)), '[]'::json) AS claimed FROM (SELECT (now() AT TIME ZONE 'utc')::date AS today) d`;
+  return row;
+}
+export const getBanner = cache(async () => (await db()`SELECT value FROM settings WHERE key = 'banner'`)[0]?.value ?? DEFAULT_BANNER);
 
 export const getPlace = async (experienceId) => (await db()`SELECT data FROM places WHERE experience_id = ${experienceId}`)[0]?.data ?? null;
 
@@ -291,6 +339,7 @@ export async function getAdminData({ tab, keyword, page }) {
     reports: `SELECT r.*, a.display_name AS reporter_name, b.display_name AS user_name
       FROM reports r JOIN users a ON a.id = r.reporter_id LEFT JOIN users b ON b.id = r.user_id
       WHERE $1::text IS NULL OR r.comment ILIKE $1 OR b.username ILIKE $1 ORDER BY r.resolved, r.id DESC`,
+    banner: "SELECT 1 WHERE $1::text IS NULL AND false",
     codes: `SELECT * FROM redeem_codes WHERE $1::text IS NULL OR code ILIKE $1 ORDER BY created_at DESC`,
   }[tab];
   const rows = await db()(`${query} LIMIT 26 OFFSET $2`, [like(keyword), (page - 1) * 25]);

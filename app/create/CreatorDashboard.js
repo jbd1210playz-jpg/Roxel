@@ -12,13 +12,13 @@ import { saveExperience, saveItem } from "../lib/roxel-actions";
 
 const title = (s) => s[0].toUpperCase() + s.slice(1);
 
-function ExperienceForm({ experience, onClose }) {
+function ExperienceForm({ experience, communities, onClose }) {
   const { run, pending, error } = useAction();
   const submit = (e) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     run(() => saveExperience({
-      id: experience?.id, name: form.get("name"), description: form.get("description"), genre: form.get("genre"),
+      id: experience?.id, groupId: form.get("groupId") || null, name: form.get("name"), description: form.get("description"), genre: form.get("genre"),
       maxPlayers: form.get("maxPlayers"), isPublic: form.get("isPublic") === "on", devices: form.getAll("devices"),
     }), onClose);
   };
@@ -31,6 +31,7 @@ function ExperienceForm({ experience, onClose }) {
           <Label text="Genre"><select name="genre" className={input} defaultValue={experience?.genre}>{GENRES.map((g) => <option key={g}>{g}</option>)}</select></Label>
           <Label text="Server Size"><input name="maxPlayers" type="number" min={1} max={100} className={input} defaultValue={experience?.max_players ?? 10} /></Label>
         </div>
+        {communities.length > 0 && <Label text="Community"><select name="groupId" className={input} defaultValue={experience?.group_id ?? ""}><option value="">None, just me</option>{communities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Label>}
         <fieldset className="mb-3">
           <legend className="text-sm font-bold text-neutral-400 mb-1">Devices</legend>
           {Object.entries(DEVICES).map(([key, name]) => (
@@ -79,7 +80,7 @@ function ItemForm({ item, onClose }) {
   );
 }
 
-export default function CreatorDashboard({ experiences, items }) {
+export default function CreatorDashboard({ experiences, items, communities }) {
   const [tab, setTab] = useState("experiences");
   const [editing, setEditing] = useState(null); // null, or { kind, value? }
   const [show, setShow] = useState("all");
@@ -128,7 +129,7 @@ export default function CreatorDashboard({ experiences, items }) {
           </div>
         ))}
       </div>
-      {editing?.kind === "experiences" && <ExperienceForm experience={editing.value} onClose={() => setEditing(null)} />}
+      {editing?.kind === "experiences" && <ExperienceForm communities={communities} experience={editing.value} onClose={() => setEditing(null)} />}
       {editing?.kind === "items" && <ItemForm item={editing.value} onClose={() => setEditing(null)} />}
     </div>
   );

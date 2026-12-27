@@ -34,7 +34,7 @@ export async function POST(request) {
         const hashedPassword = await hash(password, 10);
 
         const genEmail = `${username}@users.roxel.local`;
-        const resp = await sql`INSERT INTO users (username, password, email, display_name, friend_privacy, inventory_privacy) VALUES (${username}, ${hashedPassword}, ${genEmail}, ${username}, ${who}, ${who}) RETURNING id, username`;
+        const resp = await sql`INSERT INTO users (username, password, email, display_name, friend_privacy, inventory_privacy, can_chat) VALUES (${username}, ${hashedPassword}, ${genEmail}, ${username}, ${who}, ${who}, ${age >= 13}) RETURNING id, username`;
 
         // Invite links pay both people. One person can earn from up to 50 invites.
         if (invite) {

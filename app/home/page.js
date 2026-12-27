@@ -1,89 +1,32 @@
-import FriendListItem from "../_items/FriendsListItem";
-import HomeGameList from "../_items/HomeGameList";
-import Container from "../Container";
+import Link from "next/link";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faPlus } from "@fortawesome/free-solid-svg-icons";
+import { UserCard, WideCard } from "../_roxel/cards";
+import { getMe, getPeople, getProfile, getRecommended } from "../lib/data";
 
 export const metadata = {
   title: "Home",
 }
 
-export default function Home() {
-  return (
-    <div className="md:pl-16">
-      <div className="font-black text-3xl mb-3 p-3">Home</div>
-      <div className="px-3 max-w-5xl">
-        <Container title="Friends (?)" href="users/friends">
-          <div className="flex shrink-0 overflow-auto">
-            { /* 9 items */}
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-            <FriendListItem />
-          </div>
-        </Container>
+const more = "font-bold hover:no-underline";
 
-        <Container title="Continue" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Survival" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Recommended For You" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Fighting & Battle" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Social Hangout" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Team Sports" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Platform Obby" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Tycoon" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Real World Roleplay" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Real World Simulation" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Vehicle Simulation" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Adventure" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Puzzle" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Simulator" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Tycoon & Strategy" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Shooter" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Action" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Favorites" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-        <Container title="Sponsored" titlehref href="games/continue">
-          <HomeGameList />
-        </Container>
-      </div>
+export default async function Home() {
+  const me = await getMe();
+  const [games, friends, profile] = await Promise.all([getRecommended(), me ? getPeople(me.id, "friends", 12) : [], me && getProfile(me.id)]);
+  return (
+    <div className="px-4 md:px-8 pt-8">
+      <h1 className="font-extrabold text-[34px] mb-5">Home</h1>
+      {me && (
+        <>
+          <div className="flex items-center mb-3"><h2 className="font-bold text-xl flex-1">Friends ({profile.friends})</h2><Link href={`/users/${me.id}/friends`} className={more}>See All →</Link></div>
+          <div className="flex gap-3 overflow-x-auto mb-9 pb-1" style={{ scrollbarWidth: "none" }}>
+            <Link href="/search/users" className="flex flex-col items-center w-[90px] shrink-0 hover:no-underline"><span className="w-[90px] h-[90px] rounded-full flex items-center justify-center text-4xl" style={{ backgroundColor: "var(--pf-panel)" }}><FontAwesomeIcon icon={faPlus} /></span><span className="font-bold text-xs mt-1">Add Friends</span></Link>
+            {friends.map((f) => <div key={f.id} className="shrink-0"><UserCard user={f} /></div>)}
+          </div>
+        </>
+      )}
+      <div className="flex items-center mb-3"><h2 className="font-bold text-xl flex-1">Recommended For You</h2><Link href="/charts" className={more}>Browse Charts →</Link></div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-x-4 gap-y-7">{games.map((e) => <WideCard key={e.id} experience={e} />)}</div>
     </div>
   );
 }

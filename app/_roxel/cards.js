@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faThumbsUp, faUser } from "@fortawesome/free-solid-svg-icons";
+import Names from "./Names";
 import Avatar, { ItemArt } from "./Avatar";
 import Emblem from "./Emblem";
 import ExperienceArt from "./ExperienceArt";
@@ -50,27 +53,45 @@ export function UserCard({ user, children }) {
   return (
     <div className="flex flex-col text-center w-[90px]">
       <Link href={`/users/${user.id}/profile`}>
-        <div className="w-[90px] h-[90px] rounded-full overflow-hidden bg-[#656668]">
+        <div className="w-[90px] h-[90px] rounded-full overflow-hidden " style={{ backgroundColor: "var(--pf-panel)" }}>
           <Avatar view="head" skin={user.skin_color} items={user.worn || []} className="w-full h-full" label={user.display_name} />
         </div>
-        <div className="font-medium text-xs mt-1 truncate">{user.display_name}</div>
+        <Names user={user} plus={false} className="font-bold text-xs mt-1 justify-center" />
       </Link>
       {children}
     </div>
   );
 }
 
-export const GroupIcon = ({ group, className }) => <Emblem name={group.name} look={group.look} className={className} />;
-
-export function GroupCard({ group }) {
+export function WideCard({ experience: e }) {
   return (
-    <Link href={`/groups/${group.id}`} className="w-[150px] hover:no-underline">
-      <GroupIcon group={group} className="w-[150px] h-[150px] rounded-lg" />
-      <div className="font-bold mt-1 truncate">{group.name}{group.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}</div>
-      <div className="text-xs text-gray-400">{group.members} {group.members === 1 ? "member" : "members"}</div>
+    <Link href={experienceHref(e)} className="min-w-0 hover:no-underline">
+      <ExperienceArt experience={e} wide className="w-full aspect-video rounded-lg" />
+      <div className="font-bold mt-2 truncate">{e.name}</div>
+      <div className="text-xs font-bold text-gray-300 flex items-center gap-3 mt-1"><span><FontAwesomeIcon icon={faThumbsUp} className="mr-1.5" />{e.rating ? `${e.rating}%` : "Not rated"}</span><span><FontAwesomeIcon icon={faUser} className="mr-1.5" />{compact(e.active)} Active</span></div>
     </Link>
   );
 }
+
+export function GroupIcon({ group, className = "" }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  if (group.icon_id) return <img src={`/api/assets/${group.icon_id}`} alt={`${group.name} emblem`} className={`object-cover rounded-lg ${className}`} />;
+  return <Emblem name={group.name} look={group.look} className={className} />;
+}
+
+// role: what the person whose profile this is on is in the community
+export function GroupCard({ group, role }) {
+  return (
+    <Link href={`/groups/${group.id}`} className="w-[151px] hover:no-underline">
+      <GroupIcon group={group} className="w-[151px] h-[151px]" />
+      <div className="font-bold text-sm mt-2 truncate">{group.name}{group.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}</div>
+      <div className="text-sm text-gray-300 mt-1">{group.members.toLocaleString("en-US")} {group.members === 1 ? "Member" : "Members"}</div>
+      {role && <div className="text-sm text-gray-300">{role}</div>}
+    </Link>
+  );
+}
+
+export const roleIn = (g, officer = g.officer, userId = g.for_id) => { const names = { owner: "Owner", officer: "Officer", member: "Member", ...g.ranks }; return names[g.owner_id === userId ? "owner" : officer ? "officer" : "member"]; };
 
 export function Empty({ children }) {
   return <div className="section rounded-lg p-8 text-center text-gray-300">{children}</div>;

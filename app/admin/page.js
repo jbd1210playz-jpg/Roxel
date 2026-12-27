@@ -2,10 +2,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faBars, faFlag, faGamepad, faGear, faHouse, faMagnifyingGlass, faTicket, faUser, faUserShield, faUsers } from "@fortawesome/free-solid-svg-icons";
-import AdminTable from "./AdminTable";
+import { faBars, faBullhorn, faFlag, faGamepad, faGear, faHouse, faMagnifyingGlass, faTicket, faUser, faUserShield, faUsers } from "@fortawesome/free-solid-svg-icons";
+import AdminTable, { BannerForm } from "./AdminTable";
 import { commas } from "../lib/catalog";
-import { getAdminData, getMe } from "../lib/data";
+import { getAdminData, getBanner, getMe } from "../lib/data";
 import { backgroundStyle } from "../lib/themes";
 
 export const metadata = { title: "Admin" };
@@ -16,9 +16,10 @@ const TABS = {
   staff: ["Staff & Roles", faUserShield, "staff", [["users", "Users"]]],
   items: ["Asset Moderation", faBars, "items", [["on_sale", "On sale"], ["purchases", "Purchases"]]],
   experiences: ["Experiences", faGamepad, "experiences", [["public", "Public"]]],
-  groups: ["Groups", faUsers, "groups", [["verified_groups", "Verified"]]],
+  groups: ["Communities", faUsers, "groups", [["verified_groups", "Verified"]]],
   reports: ["Reports", faFlag, "reports", [["all_reports", "All time"]]],
   codes: ["Codes", faTicket, "codes", [["redeemed", "Redeemed"]]],
+  banner: ["Site Banner", faBullhorn, "users", [["online", "Online now"]]],
 };
 
 export default async function AdminPage({ searchParams }) {
@@ -62,11 +63,11 @@ export default async function AdminPage({ searchParams }) {
             </div>
             <div className="bg-[#1b1d26] px-7 py-3 flex gap-8 text-sm">{small.map(([key, label]) => <span key={key}><b className="tracking-wider">{commas(stats[key])}</b> <span className="text-gray-400 uppercase tracking-wider ml-1">{label}</span></span>)}</div>
           </div>
-          {!["users", "staff"].includes(tab) && (
+          {!["users", "staff", "banner"].includes(tab) && (
             <form action="/admin" className="mt-6 max-w-xl"><input type="hidden" name="tab" value={tab} /><input key={keyword} name="keyword" defaultValue={keyword} placeholder={`Search ${name.toLowerCase()}`} aria-label={`Search ${name}`} className="w-full bg-[#0a0b0e] border border-[#3a3d46] rounded-xl py-2 px-4 placeholder:text-gray-500" /></form>
           )}
           {tab === "staff" && <p className="text-gray-400 mt-6">{me.is_owner ? "Search for someone above to make them an admin." : "Only the founder can change staff."}</p>}
-          <div className="mt-6"><AdminTable tab={tab} rows={rows} isOwner={me.is_owner} /></div>
+          <div className="mt-6">{tab === "banner" ? <BannerForm banner={await getBanner()} /> : <AdminTable tab={tab} rows={rows} isOwner={me.is_owner} />}</div>
           <div className="flex justify-center gap-6 mt-5 font-medium">
             {page > 1 && <Link href={link(page - 1)}>‹ Previous</Link>}
             {hasMore && <Link href={link(page + 1)}>Next ›</Link>}

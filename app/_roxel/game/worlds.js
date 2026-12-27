@@ -104,7 +104,7 @@ function Survival(g) {
   scatter(g, 7, 11.5, 14, (x, z) => g.tree(x, 0, z, 0.9));
   const rocks = [], shape = new THREE.DodecahedronGeometry(1, 1), mark = new THREE.CircleGeometry(1, 32);
   let wait = 1.5, lives = 3, safe = 0;
-  const hurt = (from) => { if (safe > 0 || g.over) return; lives--; safe = 1.6; player.push.set(player.p.x - from.x, 0, player.p.z - from.z).normalize().multiplyScalar(9); g.setHud({ progress: `${lives} ${lives === 1 ? "life" : "lives"}` }); if (lives <= 0) g.end(g.time * 50, "You got squashed!"); else g.say("Ouch!", 0.8); };
+  const hurt = (from) => { if (safe > 0 || g.over) return; lives--; safe = 1.6; player.push.set(player.p.x - from.x, 0, player.p.z - from.z).normalize().multiplyScalar(9); g.setHud({ progress: `${lives} ${lives === 1 ? "life" : "lives"}`, health: Math.max(0, lives) / 3 }); if (lives <= 0) g.end(g.time * 50, "You got squashed!"); else g.say("Ouch!", 0.8); };
   return { cameraFloor: 0, floor: -2.2, fall() { player.p.copy(g.spawn); player.v.set(0, 0, 0); hurt({ x: 1, z: 1 }); },
     update(dt) {
       safe -= dt; player.figure.group.visible = safe <= 0 || Math.floor(safe * 12) % 2 === 0;
@@ -275,9 +275,9 @@ function Battle(g) {
   const swing = (from, targets, power) => { let hit = false; for (const t of targets) { const dx = t.p.x - from.p.x, dz = t.p.z - from.p.z, d = Math.hypot(dx, dz); if (d < 2.1 && Math.abs(t.p.y - from.p.y) < 1.4 && (dx * Math.sin(from.yaw) + dz * Math.cos(from.yaw)) / (d || 1) > 0.2) { t.push.set(dx / d * power, 0, dz / d * power); t.v.y = 4; t.stun = 0.45; hit = true; } } from.swing = 0.3; return hit; };
   const spawn = () => { round++; for (let i = 0; i < Math.min(2 + round, 7); i++) { const c = ["#c4502f", "#33658a", "#5d8a4e", "#8a4fbf", "#d9a441"][(i + round) % 5], b = g.body([{ type: "shirt", style: i % 2 ? "hoodie" : "stripes", color: c, color2: "#f2f2f2" }, { type: "pants", style: "joggers", color: "#2f343b", color2: c }, { type: "hair", style: ["bob", "spikes", "curls", "bun"][i % 4], color: ["#2c2320", "#c4622d", "#e8c14c"][i % 3], color2: "#463833" }], skins[i % 5]); const a = (i / Math.min(2 + round, 7)) * Math.PI * 2; b.p.set(Math.cos(a) * 8, 1.5, Math.sin(a) * 8); b.cool = random(0.6, 2); bots.push(b); } g.say(`Round ${round}`); g.setHud({ progress: `Round ${round} · ${lives} lives` }); };
   const wish = new THREE.Vector3();
-  const arms = (b) => { if (b.swing > 0) for (const n of ["L", "R"]) { b.figure.joints[`arm${n}`].rotation.x = -1.5; b.figure.joints[`fore${n}`].rotation.x = -0.1; } };
+  const arms = (b) => { if (b.swing > 0) for (const n of ["L", "R"]) { b.figure.joints[`arm${n}`].rotation.x = -1.5; } };
   return { cameraFloor: 0, floor: -2.4,
-    fall() { player.p.copy(g.spawn).setY(3); player.v.set(0, 0, 0); player.push.set(0, 0, 0); if (g.over) return; lives--; g.setHud({ progress: `Round ${round} · ${lives} ${lives === 1 ? "life" : "lives"}` }); if (lives <= 0) g.end(out * 250 + round * 100, "Knocked out!"); else g.say("You fell!", 1); },
+    fall() { player.p.copy(g.spawn).setY(3); player.v.set(0, 0, 0); player.push.set(0, 0, 0); if (g.over) return; lives--; g.setHud({ progress: `Round ${round} · ${lives} ${lives === 1 ? "life" : "lives"}`, health: Math.max(0, lives) / 3 }); if (lives <= 0) g.end(out * 250 + round * 100, "Knocked out!"); else g.say("You fell!", 1); },
     update(dt) {
       cool -= dt; player.swing = (player.swing ?? 0) - dt; arms(player);
       if (g.input.act && cool <= 0 && !g.over) { cool = 0.5; swing(player, bots, 12.5); }
@@ -301,7 +301,7 @@ function Puzzle(g) {
   g.block(0, -0.5, 9.5, 12, 1, 5, colors.solid);
   let rows = 4, round = 0, path = [], tiles = [], phase = "show", clockIn = 1, step = 0, lives = 3, goal = null;
   g.setHud({ goal: "Remember the glowing path, then walk it", progress: "Round 1 · 3 lives" });
-  const status = () => g.setHud({ progress: `Round ${round} · ${lives} ${lives === 1 ? "life" : "lives"}` });
+  const status = () => g.setHud({ progress: `Round ${round} · ${lives} ${lives === 1 ? "life" : "lives"}`, health: Math.max(0, lives) / 3 });
   const lit = (t, color, power = 0.8) => { t.mesh.material = g.material(color, { emissive: color, emissiveIntensity: power }); };
   const make = () => {
     round++; rows = Math.min(4 + Math.floor(round / 2), 9);

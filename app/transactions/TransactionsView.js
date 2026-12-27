@@ -9,7 +9,7 @@ import { commas, shortDate } from "../lib/catalog";
 const RANGES = { 1: "Past Day", 7: "Past 7 Days", 30: "Past 30 Days", 365: "Past Year" };
 // Each row collects some kinds of transaction. Rows without kinds are for things Roxel doesn't have yet, so they stay at 0.
 const IN = {
-  currency: ["Currency Purchases"], sales: ["Sales of Goods", "sale"], creator: ["Creator Rewards"], community: ["Community Payouts"],
+  currency: ["Currency Purchases"], sales: ["Sales of Goods", "sale"], creator: ["Creator Rewards"], community: ["Community Payouts", "payout"],
   commissions: ["Commissions"], rewards: ["Daily Rox & Rewards", "reward"], received: ["Rox Transfers Received", "transfer", "adjustment"],
 };
 const OUT = { purchases: ["Purchases", "purchase"], devex: ["Developer Exchange"], sent: ["Rox Transfers Sent", "transfer", "adjustment"] };

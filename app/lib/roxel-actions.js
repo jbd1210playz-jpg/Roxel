@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { canSeeInventory, db, getMe, getProfile } from "./data";
+import { canSeeInventory, db, getFriendsForInvite, getMe, getProfile } from "./data";
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
+import { cleanChat } from "./chat";
 import { cleanPlace } from "../_roxel/studio/tree";
-import { DAILY, PLUS, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
+import { DAILY, GAME_REPORTS, PLUS, calendarRox, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -220,19 +221,20 @@ export async function saveAppearance(input) { return appearance(input); }
 const name = z.string().trim().min(3, "Name needs at least 3 characters.").max(50, "Name can be up to 50 characters.");
 const description = z.string().trim().max(1000, "Description can be up to 1,000 characters.");
 const experienceSchema = z.object({
-  id: id.optional(), name, description, genre: z.enum(GENRES), isPublic: z.boolean(),
+  id: id.optional(), groupId: id.nullable().default(null), name, description, genre: z.enum(GENRES), isPublic: z.boolean(),
   maxPlayers: z.coerce.number().int().min(1, "Server size must be 1 to 100.").max(100, "Server size must be 1 to 100."),
   devices: z.array(z.enum(Object.keys(DEVICES))).min(1, "Pick at least one device."),
 });
 const experience = action(experienceSchema, async (me, e, sql) => {
+  if (e.groupId && !(await sql`SELECT 1 FROM groups WHERE id = ${e.groupId} AND owner_id = ${me.id} AND active`).length) return { error: "You can only publish for a community you own." };
   if (e.id) {
     const rows = await sql`UPDATE experiences SET name = ${e.name}, description = ${e.description}, genre = ${e.genre},
-      is_public = ${e.isPublic}, max_players = ${e.maxPlayers}, devices = ${e.devices}, updated_at = now()
+      is_public = ${e.isPublic}, max_players = ${e.maxPlayers}, devices = ${e.devices}, group_id = ${e.groupId}, updated_at = now()
       WHERE id = ${e.id} AND creator_id = ${me.id} RETURNING id`;
     return rows.length ? { ok: true } : { error: "You can only edit your own experiences." };
   }
-  const [made] = await sql`INSERT INTO experiences (name, description, genre, creator_id, is_public, max_players, devices)
-    VALUES (${e.name}, ${e.description}, ${e.genre}, ${me.id}, ${e.isPublic}, ${e.maxPlayers}, ${e.devices}) RETURNING id`;
+  const [made] = await sql`INSERT INTO experiences (name, description, genre, creator_id, is_public, max_players, devices, group_id)
+    VALUES (${e.name}, ${e.description}, ${e.genre}, ${me.id}, ${e.isPublic}, ${e.maxPlayers}, ${e.devices}, ${e.groupId}) RETURNING id`;
   return { ok: true, id: made.id };
 });
 export async function saveExperience(input) { return experience(input); }
@@ -370,9 +372,9 @@ const group = action(z.object({ name, description }), async (me, g, sql) => {
         INSERT INTO groups (name, description, owner_id) SELECT ${g.name}, ${g.description}, ${me.id}::int
         WHERE (SELECT count(*) FROM groups WHERE owner_id = ${me.id}) < 10 RETURNING id, owner_id
       ) INSERT INTO group_members (group_id, user_id) SELECT id, owner_id FROM made RETURNING group_id`;
-    return rows.length ? { ok: true, id: rows[0].group_id } : { error: "You can own up to 10 groups." };
+    return rows.length ? { ok: true, id: rows[0].group_id } : { error: "You can own up to 10 communities." };
   } catch (error) {
-    if (error.code === "23505") return { error: "That group name is taken." };
+    if (error.code === "23505") return { error: "That community name is taken." };
     throw error;
   }
 });
@@ -381,45 +383,120 @@ export async function createGroup(input) { return group(input); }
 const membership = action(z.object({ groupId: id, on: z.boolean() }), async (me, { groupId, on }, sql) => {
   if (on) {
     // Joining a closed group sends a request instead.
-    await sql`INSERT INTO group_members (group_id, user_id, pending) SELECT id, ${me.id}::int, NOT is_open FROM groups WHERE id = ${groupId} ON CONFLICT DO NOTHING`;
+    await sql`INSERT INTO group_members (group_id, user_id, pending) SELECT id, ${me.id}::int, NOT is_open FROM groups WHERE id = ${groupId} AND active ON CONFLICT DO NOTHING`;
     return { ok: true };
   }
   const rows = await sql`DELETE FROM group_members m USING groups g WHERE g.id = m.group_id AND m.group_id = ${groupId}
     AND m.user_id = ${me.id} AND g.owner_id <> ${me.id} RETURNING 1`;
-  return rows.length ? { ok: true } : { error: "The owner can't leave their own group." };
+  return rows.length ? { ok: true } : { error: "The owner can't leave their own community." };
 });
 export async function setGroupMembership(input) { return membership(input); }
 
 const color6 = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a color.");
 const rankName = z.string().trim().min(1, "Rank names can't be empty.").max(20, "Rank names can be up to 20 characters.");
-const configure = action(z.object({
-  groupId: id, name, description, isOpen: z.boolean(),
-  look: z.object({ shape: z.enum(EMBLEM_SHAPES), symbol: z.enum(EMBLEM_SYMBOLS), color: color6, color2: color6, banner: background }),
-  ranks: z.object({ owner: rankName, officer: rankName, member: rankName }),
-}), async (me, g, sql) => {
+const LINK_HOSTS = { discord: ["discord.gg", "discord.com"], youtube: ["youtube.com", "youtu.be"], x: ["x.com", "twitter.com"], tiktok: ["tiktok.com"], twitch: ["twitch.tv"] };
+const link = (hosts) => z.string().trim().max(200).refine((v) => { if (!v) return true; try { const u = new URL(v); return u.protocol === "https:" && hosts.some((h) => u.hostname === h || u.hostname === `www.${h}`); } catch { return false; } }, `Use an https link to ${hosts[0]}.`);
+// Only the fields that are sent change. Every change goes into the community's audit log.
+const CHANGES = {
+  name: ["Changed the name", name], description: ["Changed the description", description], is_open: ["Changed who can join", z.boolean()],
+  look: ["Changed the emblem design or banner", z.object({ shape: z.enum(EMBLEM_SHAPES), symbol: z.enum(EMBLEM_SYMBOLS), color: color6, color2: color6, banner: background })],
+  ranks: ["Renamed roles", z.object({ owner: rankName, officer: rankName, member: rankName })],
+  links: ["Changed the social links", z.object(Object.fromEntries(Object.entries(LINK_HOSTS).map(([k, hosts]) => [k, link(hosts)])))],
+  active: ["Deactivated the community", z.literal(false)],
+};
+const configure = action(z.object({ groupId: id, ...Object.fromEntries(Object.entries(CHANGES).map(([k, [, schema]]) => [k, schema.optional()])) }), async (me, { groupId, ...changes }, sql) => {
+  const keys = Object.keys(changes).filter((k) => changes[k] !== undefined);
+  if (!keys.length) return { error: "Nothing to save." };
   try {
-    const rows = await sql`UPDATE groups SET name = ${g.name}, description = ${g.description}, is_open = ${g.isOpen},
-      look = ${JSON.stringify(g.look)}::jsonb, ranks = ${JSON.stringify(g.ranks)}::jsonb
-      WHERE id = ${g.groupId} AND owner_id = ${me.id} RETURNING id`;
-    return rows.length ? { ok: true } : { error: "Only the owner can change this group." };
+    const set = keys.map((k, i) => `${k} = $${i + 3}${["look", "ranks", "links"].includes(k) ? "::jsonb" : ""}`).join(", ");
+    const rows = await sql(`UPDATE groups SET ${set} WHERE id = $1 AND owner_id = $2 AND active RETURNING id`, [groupId, me.id, ...keys.map((k) => (typeof changes[k] === "object" ? JSON.stringify(changes[k]) : changes[k]))]);
+    if (!rows.length) return { error: "Only the owner can change this community." };
   } catch (error) {
-    if (error.code === "23505") return { error: "That group name is taken." };
+    if (error.code === "23505") return { error: "That community name is taken." };
     throw error;
   }
+  for (const k of keys) await note(sql, groupId, me.id, CHANGES[k][0]);
+  return { ok: true };
 });
 export async function saveGroup(input) { return configure(input); }
+const note = (sql, groupId, userId, what) => sql`INSERT INTO group_log (group_id, user_id, what) VALUES (${groupId}, ${userId}, ${what})`;
 
-const shout = action(z.object({ groupId: id, text: z.string().trim().max(200, "Announcements can be up to 200 characters.") }), async (me, { groupId, text }, sql) => {
-  const rows = await sql`UPDATE groups g SET shout = ${text} WHERE g.id = ${groupId} AND (g.owner_id = ${me.id}
-    OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${me.id} AND m.is_officer AND NOT m.pending)) RETURNING id`;
-  return rows.length ? { ok: true } : { error: "Only the owner and officers can post announcements." };
+const SIGNS = [["image/png", "\x89PNG"], ["image/jpeg", "\xff\xd8\xff"], ["image/webp", "RIFF"]];
+const picture = action(z.object({ groupId: id, kind: z.enum(["icon", "cover"]), data: z.string().max(2800000, "Images can be up to 2 MB.").regex(/^[A-Za-z0-9+/]+=*$/, "That file couldn't be read.").nullable() }), async (me, { groupId, kind, data }, sql) => {
+  if (!(await sql`SELECT 1 FROM groups WHERE id = ${groupId} AND owner_id = ${me.id} AND active`).length) return { error: "Only the owner can change this community." };
+  let asset = null;
+  if (data) {
+    const head = Buffer.from(data.slice(0, 24), "base64").toString("latin1"), type = SIGNS.find(([mime, sign]) => head.startsWith(sign) && (mime !== "image/webp" || head.slice(8, 12) === "WEBP"))?.[0];
+    if (!type) return { error: "Use a PNG, JPG or WebP image." };
+    const recent = await sql`SELECT count(*)::int AS n FROM group_log WHERE user_id = ${me.id} AND what LIKE 'Uploaded%' AND created_at > now() - interval '1 day'`;
+    if (recent[0].n >= 20) return { error: "You've uploaded a lot today. Try again tomorrow." };
+    [asset] = await sql`INSERT INTO assets (mime, data) VALUES (${type}, ${data}) RETURNING id`;
+  }
+  if (kind === "icon") await sql`UPDATE groups SET icon_id = ${asset?.id ?? null} WHERE id = ${groupId}`;
+  else await sql`UPDATE groups SET cover_id = ${asset?.id ?? null} WHERE id = ${groupId}`;
+  await note(sql, groupId, me.id, `${asset ? "Uploaded" : "Removed"} the ${kind === "icon" ? "emblem" : "cover photo"}`);
+  return { ok: true };
+});
+export async function setGroupPicture(input) { return picture(input); }
+
+const transfer = action(z.object({ groupId: id, username: z.string().trim().min(1, "Enter a username.").max(20) }), async (me, { groupId, username }, sql) => {
+  const rows = await sql`UPDATE groups g SET owner_id = u.id FROM users u JOIN group_members m ON m.user_id = u.id AND NOT m.pending
+    WHERE g.id = ${groupId} AND m.group_id = g.id AND g.owner_id = ${me.id} AND g.active AND lower(u.username) = lower(${username}) AND u.id <> ${me.id} RETURNING u.username`;
+  if (!rows.length) return { error: "They need to be a member of this community." };
+  await note(sql, groupId, me.id, `Transferred the community to @${rows[0].username}`);
+  return { ok: true };
+});
+export async function transferGroup(input) { return transfer(input); }
+
+const fund = action(z.object({ groupId: id, amount: z.coerce.number().int("Enter a whole number.").min(1, "Enter an amount.").max(1000000), username: z.string().trim().max(20).optional() }), async (me, { groupId, amount, username }, sql) => {
+  if (!username) { // from your own balance into the community
+    const rows = await sql`WITH paid AS (UPDATE users SET robux = robux - ${amount}::int WHERE id = ${me.id} AND robux >= ${amount}::int
+        AND EXISTS (SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE g.id = ${groupId} AND g.active AND m.user_id = ${me.id} AND NOT m.pending) RETURNING id
+      ), kept AS (UPDATE groups SET funds = funds + ${amount}::int FROM paid WHERE groups.id = ${groupId} RETURNING groups.name)
+      INSERT INTO transactions (user_id, kind, amount, note) SELECT ${me.id}::int, 'transfer', -${amount}::int, 'Added to ' || name FROM kept RETURNING id`;
+    if (!rows.length) return { error: "You don't have enough Rox." };
+    await note(sql, groupId, me.id, `Added ${amount} Rox to the funds`);
+    return { ok: true };
+  }
+  const rows = await sql`WITH who AS (SELECT u.id FROM users u JOIN group_members m ON m.user_id = u.id AND m.group_id = ${groupId} AND NOT m.pending WHERE lower(u.username) = lower(${username})
+    ), spent AS (UPDATE groups SET funds = funds - ${amount}::int WHERE id = ${groupId} AND owner_id = ${me.id} AND active AND funds >= ${amount}::int AND EXISTS (SELECT 1 FROM who) RETURNING name
+    ), paid AS (UPDATE users u SET robux = u.robux + ${amount}::int FROM who, spent WHERE u.id = who.id)
+    INSERT INTO transactions (user_id, kind, amount, note) SELECT who.id, 'payout', ${amount}::int, 'Payout from ' || spent.name FROM who, spent RETURNING id`;
+  if (!rows.length) return { error: "Check the username is a member and the community has enough Rox." };
+  await note(sql, groupId, me.id, `Paid ${amount} Rox to @${username}`);
+  return { ok: true };
+});
+export async function moveGroupFunds(input) { return fund(input); }
+
+const staffOf = async (sql, groupId, userId) => (await sql`SELECT 1 FROM groups g WHERE g.id = ${groupId} AND g.active AND (g.owner_id = ${userId}
+  OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${userId} AND m.is_officer AND NOT m.pending))`).length > 0;
+const announce = action(z.object({ groupId: id, body: z.string().trim().min(1, "Write something first.").max(1000, "Announcements can be up to 1,000 characters.") }), async (me, { groupId, body }, sql) => {
+  if (!(await staffOf(sql, groupId, me.id))) return { error: "Only the owner and officers can post announcements." };
+  await sql`INSERT INTO group_posts (group_id, user_id, body) VALUES (${groupId}, ${me.id}, ${body})`;
+  await note(sql, groupId, me.id, "Posted an announcement");
+  return { ok: true };
+});
+export async function postAnnouncement(input) { return announce(input); }
+const unpost = action(z.object({ groupId: id, postId: id }), async (me, { groupId, postId }, sql) => {
+  if (!(await staffOf(sql, groupId, me.id))) return { error: "Only the owner and officers can do that." };
+  await sql`DELETE FROM group_posts WHERE id = ${postId} AND group_id = ${groupId}`;
+  await note(sql, groupId, me.id, "Deleted an announcement");
+  return { ok: true };
+});
+export async function deleteAnnouncement(input) { return unpost(input); }
+
+const shout = action(z.object({ groupId: id, text: z.string().trim().max(200, "Shouts can be up to 200 characters.") }), async (me, { groupId, text }, sql) => {
+  if (!(await staffOf(sql, groupId, me.id))) return { error: "Only the owner and officers can post a shout." };
+  await sql`UPDATE groups SET shout = ${text} WHERE id = ${groupId}`;
+  await note(sql, groupId, me.id, text ? "Posted a shout" : "Cleared the shout");
+  return { ok: true };
 });
 export async function setShout(input) { return shout(input); }
 
 const manage = action(z.object({ groupId: id, userId: id, what: z.enum(["accept", "remove", "promote", "demote"]) }), async (me, { groupId, userId, what }, sql) => {
-  const [g] = await sql`SELECT g.owner_id, COALESCE((SELECT m.is_officer AND NOT m.pending FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${me.id}), false) AS officer FROM groups g WHERE g.id = ${groupId}`;
+  const [g] = await sql`SELECT g.owner_id, COALESCE((SELECT m.is_officer AND NOT m.pending FROM group_members m WHERE m.group_id = g.id AND m.user_id = ${me.id}), false) AS officer FROM groups g WHERE g.id = ${groupId} AND g.active`;
   const owner = g?.owner_id === me.id;
-  if (!g || !(owner || g.officer)) return { error: "You can't manage this group." };
+  if (!g || !(owner || g.officer)) return { error: "You can't manage this community." };
   if (userId === g.owner_id) return { error: "You can't change the owner." };
   if (what === "accept") await sql`UPDATE group_members SET pending = false WHERE group_id = ${groupId} AND user_id = ${userId}`;
   else if (what === "remove") {
@@ -427,14 +504,18 @@ const manage = action(z.object({ groupId: id, userId: id, what: z.enum(["accept"
     if (!rows.length) return { error: "Only the owner can remove an officer." };
   } else if (!owner) return { error: "Only the owner can change ranks." };
   else await sql`UPDATE group_members SET is_officer = ${what === "promote"} WHERE group_id = ${groupId} AND user_id = ${userId} AND NOT pending`;
+  await note(sql, groupId, me.id, `${{ accept: "Accepted", remove: "Removed", promote: "Promoted", demote: "Demoted" }[what]} member #${userId}`);
   return { ok: true };
 });
 export async function manageMember(input) { return manage(input); }
 
 const report = action(z.object({
-  userId: id.nullable(), subject: z.string().refine((s) => REPORT_SUBJECTS.includes(s), "Please select a category."),
+  userId: id.nullable(), subject: z.string().refine((s) => REPORT_SUBJECTS.includes(s) || GAME_REPORTS.includes(s), "Please select a category."),
   comment: z.string().trim().min(5, "Tell us what happened.").max(1000, "Comments can be up to 1,000 characters."),
 }), async (me, r, sql) => {
+  // Attach what the reported person said lately, since chat is only kept for two days.
+  const said = r.userId ? await sql`SELECT body FROM chat_messages WHERE user_id = ${r.userId} ORDER BY id DESC LIMIT 8` : [];
+  if (said.length) r.comment += `\n\nTheir last chat messages:\n${said.reverse().map((m) => m.body).join("\n")}`;
   const rows = await sql`INSERT INTO reports (reporter_id, user_id, subject, comment)
     SELECT ${me.id}::int, ${r.userId}::int, ${r.subject}, ${r.comment}
     WHERE (SELECT count(*) FROM reports WHERE reporter_id = ${me.id} AND created_at > now() - interval '1 day') < 20 RETURNING id`;
@@ -463,6 +544,30 @@ const redeem = action(codeText, async (me, code, sql) => {
 export async function redeemCode(code) { return redeem(code); }
 
 // ---- playing ----
+const say = action(z.object({ experienceId: id, channel: z.enum(["here", "global", "friends"]), body: z.string().trim().min(1).max(200, "Messages can be up to 200 characters.") }), async (me, { experienceId, channel, body }, sql) => {
+  if (!me.can_chat) return { error: "Chat is off for this account." };
+  const rows = await sql`INSERT INTO chat_messages (channel, experience_id, user_id, body)
+    SELECT ${channel}, e.id, ${me.id}::int, ${cleanChat(body)} FROM experiences e WHERE e.id = ${experienceId} AND (e.is_public OR e.creator_id = ${me.id})
+      AND (SELECT count(*) FROM chat_messages WHERE user_id = ${me.id} AND created_at > now() - interval '10 seconds') < 5 RETURNING id`;
+  if (!rows.length) return { error: "You're sending messages too fast." };
+  if (rows[0].id % 50 === 0) await sql`DELETE FROM chat_messages WHERE created_at < now() - interval '2 days'`;
+  return { ok: true };
+}, { quiet: true });
+export async function sendChat(input) { return say(input); }
+const inviteList = action(z.undefined(), async (me) => ({ ok: true, friends: await getFriendsForInvite(me.id) }), { quiet: true });
+export async function listInvites() { return inviteList(undefined); }
+
+const calendar = action(z.undefined(), async (me, _, sql) => {
+  const [{ month, day }] = await sql`SELECT extract(month FROM now() AT TIME ZONE 'utc')::int AS month, extract(day FROM now() AT TIME ZONE 'utc')::int AS day`;
+  if (month !== 12) return { error: "The calendar opens in December." };
+  const rows = await sql`WITH opened AS (INSERT INTO calendar_claims (user_id, day) SELECT ${me.id}::int, (now() AT TIME ZONE 'utc')::date
+      WHERE extract(day FROM now() AT TIME ZONE 'utc') = ${day} ON CONFLICT DO NOTHING RETURNING user_id
+    ), paid AS (UPDATE users u SET robux = u.robux + ${calendarRox(day)}::int FROM opened WHERE u.id = opened.user_id)
+    INSERT INTO transactions (user_id, kind, amount, note) SELECT user_id, 'reward', ${calendarRox(day)}::int, ${`Christmas Calendar, December ${day}`} FROM opened RETURNING amount`;
+  return rows.length ? { ok: true, amount: rows[0].amount } : { error: "You already opened today's door." };
+});
+export async function openDoor() { return calendar(undefined); }
+
 // Signed-out visitors can play too, so this one doesn't need an account.
 export async function recordVisit(experienceId) {
   const parsed = id.safeParse(experienceId);
@@ -530,3 +635,15 @@ const limit = action(z.object({ itemId: id, copies: z.coerce.number().int("Enter
   return result === "ok" ? { ok: true } : { error: result === "few" ? "More people than that already own it." : "This item is already limited." };
 }, { admin: true });
 export async function adminMakeLimited(input) { return limit(input); }
+
+const banner = action(z.object({ text: z.string().trim().max(120, "Keep it under 120 characters."), link: z.string().trim().max(200).refine((v) => !v || /^https:\/\/[^\s"<>]+$/.test(v), "The link has to start with https://") }), async (me, value, sql) => {
+  await sql`INSERT INTO settings (key, value) VALUES ('banner', ${JSON.stringify(value)}::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+}, { admin: true });
+export async function adminSetBanner(input) { return banner(input); }
+
+const groupTools = action(z.object({ groupId: id, what: z.enum(["pictures", "active"]) }), async (me, { groupId, what }, sql) => {
+  if (what === "pictures") await sql`UPDATE groups SET icon_id = NULL, cover_id = NULL WHERE id = ${groupId}`;
+  else await sql`UPDATE groups SET active = NOT active WHERE id = ${groupId}`;
+  await note(sql, groupId, me.id, what === "pictures" ? "An admin removed the pictures" : "An admin turned the community on or off");
+}, { admin: true });
+export async function adminGroupTool(input) { return groupTools(input); }

@@ -1,4 +1,5 @@
 
+import InApp from "./_roxel/InApp";
 import PhoneNav from "./_roxel/PhoneNav";
 import ChatMenu from "./_chatmenu/ChatMenu";
 import Footer from "./Footer";
@@ -8,7 +9,7 @@ import "./icons.css";
 import "./roxel.css";
 import Header from "./Header/Header";
 import Sidebar from "./_sidebar/Sidebar";
-import { getMe } from "./lib/data";
+import { getBanner, getMe } from "./lib/data";
 import { accentStyle, backgroundStyle, profilePalette } from "./lib/themes";
 
 import { config } from '@fortawesome/fontawesome-svg-core'
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }) {
   const me = await getMe().catch(() => null);
   const theme = me?.theme ?? {};
   const tint = profilePalette(me?.plus ? theme.profile : "");
+  const banner = await getBanner().catch(() => ({ text: "" }));
   return (
     <html lang="en">
       <body
@@ -40,14 +42,12 @@ export default async function RootLayout({ children }) {
         data-tint={tint.page && !theme.site ? "" : undefined}
         data-accent={theme.accent ? "" : undefined}
       >
+        <InApp />
         <Header />
         <div className="flex">
           <Sidebar />
           <div className="roxel-scroller overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-42px)] flex-1 min-w-0 pb-[72px] md:pb-0">
-            <GlobalAlert
-              type="info"
-              content="This is a test alert!"
-            />
+            <GlobalAlert {...banner} />
             <div className="flex-grow">
               {children}
             </div>

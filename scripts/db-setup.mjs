@@ -188,9 +188,65 @@ const schema = [
   `CREATE INDEX IF NOT EXISTS users_invited_by_idx ON users (invited_by)`,
   `UPDATE users SET plus_until = '2100-01-01', plus_next = now() + interval '7 days' WHERE is_owner AND plus_until IS NULL`,
   `ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_kind_check`,
-  `ALTER TABLE transactions ADD CONSTRAINT transactions_kind_check CHECK (kind IN ('purchase','sale','adjustment','reward','transfer'))`,
+  `ALTER TABLE transactions ADD CONSTRAINT transactions_kind_check CHECK (kind IN ('purchase','sale','adjustment','reward','transfer','payout'))`,
   `UPDATE transactions SET kind = 'reward' WHERE kind = 'adjustment' AND note = 'Redeemed code'`,
   `UPDATE transactions SET kind = 'transfer' WHERE kind = 'adjustment' AND note LIKE 'Trade #%'`,
+  // Communities: pictures, links, funds, announcements and a log of changes.
+  `CREATE TABLE IF NOT EXISTS assets (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    mime text NOT NULL,
+    data text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS cover_id uuid REFERENCES assets(id)`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS links jsonb NOT NULL DEFAULT '{}'`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS funds integer NOT NULL DEFAULT 0 CHECK (funds >= 0)`,
+  `ALTER TABLE groups ADD COLUMN IF NOT EXISTS active boolean NOT NULL DEFAULT true`,
+  `ALTER TABLE experiences ADD COLUMN IF NOT EXISTS group_id integer REFERENCES groups(id)`,
+  `CREATE TABLE IF NOT EXISTS group_posts (
+    id serial PRIMARY KEY,
+    group_id integer NOT NULL REFERENCES groups(id),
+    user_id integer NOT NULL REFERENCES users(id),
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS group_posts_idx ON group_posts (group_id, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS group_log (
+    id serial PRIMARY KEY,
+    group_id integer NOT NULL REFERENCES groups(id),
+    user_id integer NOT NULL REFERENCES users(id),
+    what text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS group_log_idx ON group_log (group_id, id DESC)`,
+  // Playing together: who is in which game right now, and chat (kept for two days).
+  `CREATE TABLE IF NOT EXISTS presence (
+    user_id integer PRIMARY KEY REFERENCES users(id),
+    experience_id integer NOT NULL REFERENCES experiences(id),
+    spot jsonb NOT NULL DEFAULT '{}',
+    seen timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS presence_experience_idx ON presence (experience_id, seen)`,
+  `CREATE TABLE IF NOT EXISTS chat_messages (
+    id serial PRIMARY KEY,
+    channel text NOT NULL CHECK (channel IN ('here','global','friends')),
+    experience_id integer NOT NULL REFERENCES experiences(id),
+    user_id integer NOT NULL REFERENCES users(id),
+    body text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS chat_messages_idx ON chat_messages (channel, id DESC)`,
+  // Chat stays off for accounts that signed up as under 13. Older accounts with both privacy settings closed count as one.
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS can_chat boolean`,
+  `UPDATE users SET can_chat = NOT (friend_privacy = 'nobody' AND inventory_privacy = 'nobody') WHERE can_chat IS NULL`,
+  `ALTER TABLE users ALTER COLUMN can_chat SET DEFAULT true`,
+  `CREATE TABLE IF NOT EXISTS calendar_claims (
+    user_id integer NOT NULL REFERENCES users(id),
+    day date NOT NULL,
+    PRIMARY KEY (user_id, day)
+  )`,
+  `CREATE TABLE IF NOT EXISTS settings (key text PRIMARY KEY, value jsonb NOT NULL)`,
   // Limited items: a fixed number of numbered copies, which people can trade.
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS limited integer CHECK (limited > 0)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS minted integer NOT NULL DEFAULT 0`,

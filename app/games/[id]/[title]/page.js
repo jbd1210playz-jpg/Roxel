@@ -38,6 +38,7 @@ export default async function GamePage({ params }) {
           <div className="flex flex-col mt-auto">
             <Link
               href={`/play/${id}`}
+              prefetch={false}
               aria-label={`Play ${experience.name}`}
               className="bg-emerald-500 w-full rounded-xl p-3 text-4xl text-center hover:no-underline hover:brightness-110"
             >

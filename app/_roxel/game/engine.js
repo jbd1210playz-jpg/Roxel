@@ -5,6 +5,8 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { buildFigure, pose } from "../three/figure";
 import { loadModels } from "../three/models";
 import { WORLDS } from "./worlds";
+import { makeCrowd } from "./crowd";
+import { makeSounds } from "./sounds";
 
 const GRAVITY = 25, JUMP = 9.4, WALK = 6.3, HALF = 0.3, TALL = 1.75;
 export const PALETTES = [
@@ -110,7 +112,7 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
       b.v.x += (wish.x * speed - b.v.x) * Math.min(1, grip * dt); b.v.z += (wish.z * speed - b.v.z) * Math.min(1, grip * dt);
       b.push.multiplyScalar(Math.max(0, 1 - 3.2 * dt));
       if (b.ground) b.late = 0.1; else b.late = (b.late ?? 0) - dt;
-      if (jump && b.late > 0) { b.v.y = JUMP; b.late = 0; b.jumped = true; }
+      if (jump && b.late > 0) { b.v.y = JUMP; b.late = 0; b.jumped = true; if (b === game.player) sounds.play("jump"); }
       b.v.y = Math.max(b.v.y - GRAVITY * dt, -38);
       b.ground = null;
       for (const [axis, size] of [["x", "w"], ["z", "d"], ["y", "h"]]) {
@@ -151,6 +153,7 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
   };
 
   const player = game.player = game.body(look.items, look.skin);
+  const sounds = makeSounds(), crowd = makeCrowd(game, { sit: experience.genre === "Racing" });
   const wish = new THREE.Vector3();
   const world = experience.place ? (await import("../studio/runtime")).PlaceWorld(game, { place: experience.place, look, log: onLog, name: experience.name }) : WORLDS[experience.genre](game) ?? {};
   if (cancelled()) { world.stop?.(); renderer.dispose(); renderer.domElement.remove(); return null; }
@@ -158,6 +161,7 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
   const size = () => { const w = holder.clientWidth, h = holder.clientHeight; if (!w || !h) return; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w < h ? 74 : 62; camera.updateProjectionMatrix(); };
   const watch = new ResizeObserver(size); watch.observe(holder); size();
 
+  let fps = 0, since = performance.now(), drawn = 0, shadowsOn = true;
   let lag = 0, count = 0, quality = 2; // steps down on slow devices
   let last = performance.now(), left = 0, frame = 0, paused = false;
   const STEP = 1 / 60, eye = new THREE.Vector3(), aim = new THREE.Vector3();
@@ -176,11 +180,13 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
   function tick(now) {
     frame = requestAnimationFrame(tick);
     if (paused) { last = now; return; }
+    drawn++; if (now - since > 1000) { fps = Math.round((drawn * 1000) / (now - since)); drawn = 0; since = now; }
     lag += now - last; if (++count === 40) { if (quality && lag / count > 34) { quality--; renderer.setPixelRatio(quality ? 1 : 0.7); sun.shadow.mapSize.set(512, 512); sun.shadow.map?.dispose(); sun.shadow.map = null; if (!quality) sun.castShadow = false; size(); } lag = count = 0; }
     left = Math.min(left + (now - last) / 1000, 0.1); last = now;
     let ran = 0;
     while (left >= STEP) { advance(); left -= STEP; ran += STEP; }
     game.show(player, ran, world.pose ?? {});
+    crowd.update(ran, now / 1000);
     aim.set(player.p.x, player.p.y + 1.45, player.p.z);
     const k = Math.cos(cam.pitch) * cam.distance;
     eye.set(aim.x + Math.sin(cam.yaw) * k, aim.y + Math.sin(cam.pitch) * cam.distance, aim.z + Math.cos(cam.yaw) * k);
@@ -200,8 +206,16 @@ export async function startGame({ holder, experience, look, onHud, cancelled, on
     key(name, down) { if (down) game.held.add(name); else game.held.delete(name); game.place?.key(name, down); },
     tap(x, y) { if (!game.place) return; const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera); game.place.click(ray); },
     pause(on) { paused = on; },
+    // Where the player is, for the others in this game.
+    spot() { const g = player.figure.group; return { x: g.position.x, y: g.position.y, z: g.position.z, r: g.rotation.y, s: Math.min(2, Math.hypot(player.v.x, player.v.z) / WALK), a: !player.ground && Math.abs(player.v.y) > 2.5 }; },
+    crowd, sounds,
+    canRespawn: !world.control || Boolean(world.die),
+    respawn() { if (game.over) return; if (world.die) world.die(); else if (world.fall) world.fall(); else { player.p.copy(game.spawn); player.v.set(0, 0, 0); } },
+    shadows(on) { shadowsOn = on; sun.castShadow = on; scene.traverse((o) => { if (o.material) for (const m of [o.material].flat()) m.needsUpdate = true; }); },
+    photo() { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/jpeg", 0.9); },
+    fps: () => fps,
     stop() {
-      world.stop?.(); cancelAnimationFrame(frame); watch.disconnect(); clearTimeout(game.quiet);
+      world.stop?.(); sounds.stop(); cancelAnimationFrame(frame); watch.disconnect(); clearTimeout(game.quiet);
       renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
   };

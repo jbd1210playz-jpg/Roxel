@@ -31,3 +31,10 @@
 [data-tint] .roxel-scroller { background: var(--app-page); }
 [data-tint] .section, [data-tint] .roxel-scroller .bg-neutral-800, [data-profile] .section, [data-profile] .bg-neutral-700 { background-color: var(--pf-panel); }
 [data-tint] .roxel-scroller .bg-neutral-900, [data-profile] .bg-neutral-900 { background-color: var(--pf-strong); }
+
+.header { background-color: var(--pf-panel); border-color: var(--pf-line); }
+/* Pages with a second list beside the sidebar. */
+@media (min-width: 1024px) {
+  .roxel-scroller:has([data-side]) { padding-left: 326px; }
+  [data-side] { position: fixed; top: 42px; bottom: 0; left: 289px; width: 326px; overflow-y: auto; }
+}

@@ -7,7 +7,7 @@ import { button, input } from "@/app/_roxel/styles";
 
 export const metadata = { title: "Search" };
 
-const TYPES = { users: "People", experiences: "Experiences", groups: "Groups" };
+const TYPES = { users: "People", experiences: "Experiences", groups: "Communities" };
 
 export default async function SearchPage({ params, searchParams }) {
   const { type } = await params;

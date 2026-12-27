@@ -32,6 +32,8 @@ func main() {
 		return
 	}
 	defer w.Destroy()
+	// Tells the site this is the app, so games open here instead of the download page.
+	w.Init(`document.cookie = "roxel_app=windows; path=/; max-age=31536000; samesite=lax; secure";`)
 	w.SetSize(900, 600, webview2.HintMin)
 	w.Navigate(site + page)
 	w.Run()
