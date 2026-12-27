@@ -5,6 +5,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { db, getMe } from "./data";
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
+import { cleanPlace } from "../_roxel/studio/tree";
 import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
@@ -224,10 +225,22 @@ const experience = action(experienceSchema, async (me, e, sql) => {
       WHERE id = ${e.id} AND creator_id = ${me.id} RETURNING id`;
     return rows.length ? { ok: true } : { error: "You can only edit your own experiences." };
   }
-  await sql`INSERT INTO experiences (name, description, genre, creator_id, is_public, max_players, devices)
-    VALUES (${e.name}, ${e.description}, ${e.genre}, ${me.id}, ${e.isPublic}, ${e.maxPlayers}, ${e.devices})`;
+  const [made] = await sql`INSERT INTO experiences (name, description, genre, creator_id, is_public, max_players, devices)
+    VALUES (${e.name}, ${e.description}, ${e.genre}, ${me.id}, ${e.isPublic}, ${e.maxPlayers}, ${e.devices}) RETURNING id`;
+  return { ok: true, id: made.id };
 });
 export async function saveExperience(input) { return experience(input); }
+
+const place = action(z.object({ id, place: z.string().max(3000000, "This place is too big to save."), publish: z.boolean().optional() }), async (me, { id: experienceId, place: text, publish }, sql) => {
+  let clean;
+  try { clean = JSON.stringify(cleanPlace(JSON.parse(text))); } catch (error) { return { error: error instanceof SyntaxError ? "This place couldn't be read." : error.message }; }
+  const rows = await sql`INSERT INTO places (experience_id, data) SELECT id, ${clean}::jsonb FROM experiences WHERE id = ${experienceId} AND creator_id = ${me.id}
+    ON CONFLICT (experience_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now() RETURNING experience_id`;
+  if (!rows.length) return { error: "You can only edit your own experiences." };
+  await sql`UPDATE experiences SET updated_at = now(), is_public = is_public OR ${Boolean(publish)} WHERE id = ${experienceId}`;
+  return { ok: true };
+}, { quiet: true });
+export async function savePlace(input) { return place(input); }
 
 const color = z.string().regex(/^#[0-9a-f]{6}$/i, "Pick a color.");
 const itemSchema = z.object({

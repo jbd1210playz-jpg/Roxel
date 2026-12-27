@@ -20,7 +20,7 @@ export function seeded(seed) {
   return (a = 1, b) => { s = (s * 48271) % 2147483647; const r = s / 2147483647; return b === undefined ? r * a : a + r * (b - a); };
 }
 
-export async function startGame({ holder, experience, look, onHud, cancelled }) {
+export async function startGame({ holder, experience, look, onHud, cancelled, onLog }) {
   await loadModels(look.items);
   if (cancelled()) return null;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -33,7 +33,9 @@ export async function startGame({ holder, experience, look, onHud, cancelled }) 
   const colors = PALETTES[experience.id % PALETTES.length];
   const scene = new THREE.Scene();
   const paint = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  let skyPaint;
   const sky = new THREE.Mesh(new THREE.SphereGeometry(330, 32, 24), new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false, depthWrite: false, toneMapped: false, map: paint(4, 512, (c) => {
+    skyPaint = c;
     const f = c.createLinearGradient(0, 0, 0, 512), top = new THREE.Color(colors.sky).offsetHSL(0.01, 0.08, -0.16);
     f.addColorStop(0, top.getStyle()); f.addColorStop(0.32, colors.sky); f.addColorStop(0.5, colors.fog); f.addColorStop(1, colors.fog); c.fillStyle = f; c.fillRect(0, 0, 4, 512);
   }) }));
@@ -46,7 +48,8 @@ export async function startGame({ holder, experience, look, onHud, cancelled }) 
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.35;
   pmrem.dispose();
-  scene.add(new THREE.HemisphereLight(colors.sky, colors.ground, 1.1));
+  const hemi = new THREE.HemisphereLight(colors.sky, colors.ground, 1.1);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight("#fff1dc", 2.4);
   sun.castShadow = true; sun.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
   Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 90 });
@@ -68,7 +71,13 @@ export async function startGame({ holder, experience, look, onHud, cancelled }) 
   scene.add(clouds);
 
   const game = {
-    grass,
+    grass, sun, hemi, held: new Set(),
+    setSky(high, low, fog) {
+      const f = skyPaint.createLinearGradient(0, 0, 0, 512), top = high.clone().offsetHSL(0.01, 0.05, -0.12);
+      f.addColorStop(0, top.getStyle()); f.addColorStop(0.32, high.getStyle()); f.addColorStop(0.5, low.getStyle()); f.addColorStop(1, low.getStyle());
+      skyPaint.fillStyle = f; skyPaint.fillRect(0, 0, 4, 512); sky.material.map.needsUpdate = true;
+      scene.fog.color.set(fog.color).lerp(low, 0.6); scene.fog.near = fog.end * 0.45; scene.fog.far = fog.end; puff.color.copy(low);
+    },
     THREE, scene, camera, cam, input, colors, material, updates, solids, experience, look, random: seeded(experience.id), time: 0, over: false, hud: {}, WALK,
     mesh(geometry, color, position, extra = {}) {
       const m = new THREE.Mesh(geometry, color.isMaterial ? color : material(color, extra));
@@ -143,7 +152,8 @@ export async function startGame({ holder, experience, look, onHud, cancelled }) 
 
   const player = game.player = game.body(look.items, look.skin);
   const wish = new THREE.Vector3();
-  const world = WORLDS[experience.genre](game) ?? {};
+  const world = experience.place ? (await import("../studio/runtime")).PlaceWorld(game, { place: experience.place, look, log: onLog, name: experience.name }) : WORLDS[experience.genre](game) ?? {};
+  if (cancelled()) { world.stop?.(); renderer.dispose(); renderer.domElement.remove(); return null; }
 
   const size = () => { const w = holder.clientWidth, h = holder.clientHeight; if (!w || !h) return; renderer.setSize(w, h); camera.aspect = w / h; camera.fov = w < h ? 74 : 62; camera.updateProjectionMatrix(); };
   const watch = new ResizeObserver(size); watch.observe(holder); size();
@@ -186,9 +196,12 @@ export async function startGame({ holder, experience, look, onHud, cancelled }) 
 
   return {
     input, cam, game,
+    press(id) { game.place?.press(id); },
+    key(name, down) { if (down) game.held.add(name); else game.held.delete(name); game.place?.key(name, down); },
+    tap(x, y) { if (!game.place) return; const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(x * 2 - 1, 1 - y * 2), camera); game.place.click(ray); },
     pause(on) { paused = on; },
     stop() {
-      cancelAnimationFrame(frame); watch.disconnect(); clearTimeout(game.quiet);
+      world.stop?.(); cancelAnimationFrame(frame); watch.disconnect(); clearTimeout(game.quiet);
       renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     },
   };

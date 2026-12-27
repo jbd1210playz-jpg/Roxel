@@ -38,3 +38,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+apps/android/out/
+apps/windows/*.exe
+apps/windows/*.syso
+*.jks

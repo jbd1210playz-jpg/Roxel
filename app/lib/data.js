@@ -17,7 +17,8 @@ const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin
     FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
 const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
-  (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites`;
+  (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites,
+  EXISTS (SELECT 1 FROM places p WHERE p.experience_id = e.id) AS built`;
 
 // The signed-in user, read fresh from the database on each request.
 export const getMe = cache(async () => {
@@ -204,6 +205,8 @@ export async function getGroup(id, viewerId = null) {
   group.requests = group.mine === "staff" ? people.filter((p) => p.pending) : [];
   return group;
 }
+
+export const getPlace = async (experienceId) => (await db()`SELECT data FROM places WHERE experience_id = ${experienceId}`)[0]?.data ?? null;
 
 export const getLeaderboard = (experienceId) => db()`
   SELECT s.best, u.id, u.display_name FROM scores s JOIN users u ON u.id = s.user_id

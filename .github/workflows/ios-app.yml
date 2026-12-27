@@ -1,0 +1,26 @@
+# Builds the iPhone app. The .ipa is unsigned: sign it with your own Apple ID or developer account to install it.
+name: iPhone app
+on:
+  workflow_dispatch:
+  push:
+    paths: ["apps/ios/**", ".github/workflows/ios-app.yml"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: Build
+        working-directory: apps/ios
+        run: |
+          xcodegen generate
+          xcodebuild -project Roxel.xcodeproj -scheme Roxel -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload && cp -R build/Build/Products/Release-iphoneos/Roxel.app Payload/
+          zip -qry Roxel-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Roxel-iPhone
+          path: apps/ios/Roxel-unsigned.ipa
+          if-no-files-found: error

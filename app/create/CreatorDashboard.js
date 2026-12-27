@@ -123,7 +123,7 @@ export default function CreatorDashboard({ experiences, items }) {
                   ? <>{compact(row.visits)} visits · {commas(row.favorites)} favorites</>
                   : <><Price price={row.price} /> · {commas(row.sales)} sold</>}
               </div>
-              <button type="button" className="text-sm font-medium mt-2 underline" onClick={() => setEditing({ kind: tab, value: row })}>Edit</button>
+              <div className="flex gap-4 mt-2 text-sm font-medium"><button type="button" className="underline" onClick={() => setEditing({ kind: tab, value: row })}>Edit</button>{tab === "experiences" && <Link href={`/studio/${row.id}`} className="underline">Open in Studio</Link>}</div>
             </div>
           </div>
         ))}

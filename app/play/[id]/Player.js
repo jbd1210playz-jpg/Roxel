@@ -4,13 +4,17 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faArrowUp, faHand } from "@fortawesome/free-solid-svg-icons";
+import GameGui from "@/app/_roxel/game/GameGui";
 import { button } from "@/app/_roxel/styles";
 import { commas } from "@/app/lib/catalog";
 import { recordVisit, saveScore } from "@/app/lib/roxel-actions";
 
 const KEYS = { KeyW: ["y", 1], ArrowUp: ["y", 1], KeyS: ["y", -1], ArrowDown: ["y", -1], KeyA: ["x", -1], ArrowLeft: ["x", -1], KeyD: ["x", 1], ArrowRight: ["x", 1] };
 
-export default function Player({ experience, look, back, signedIn }) {
+const keyName = (code) => code.replace(/^Key|^Digit/, "").replace(/^Arrow(.*)$/, "$1").replace("ShiftLeft", "LeftShift").replace("ControlLeft", "LeftControl").replace("Enter", "Return");
+
+// inside = running in the Studio, which has its own buttons and output.
+export default function Player({ experience, look, back, signedIn, inside = false, onLog = () => {} }) {
   const router = useRouter();
   const holder = useRef(null), run = useRef(null), counted = useRef(false);
   const [round, setRound] = useState(0);
@@ -22,12 +26,15 @@ export default function Player({ experience, look, back, signedIn }) {
   const [failed, setFailed] = useState(false);
   const start = useRef({ experience, look }); // the game keeps its first copy, so a page refresh can't restart it
 
-  useEffect(() => { setTouch(window.matchMedia("(pointer: coarse)").matches); if (!counted.current) { counted.current = true; recordVisit(experience.id); } }, [experience.id]);
+  useEffect(() => { setTouch(window.matchMedia("(pointer: coarse)").matches); if (!counted.current && !inside) { counted.current = true; recordVisit(experience.id); } }, [experience.id, inside]);
+
+  const logger = useRef(onLog);
+  useEffect(() => { logger.current = onLog; });
 
   useEffect(() => {
     let gone = false;
     setHud({}); setBest(null); setMenu(false);
-    import("@/app/_roxel/game/engine").then(({ startGame }) => startGame({ holder: holder.current, ...start.current, onHud: setHud, cancelled: () => gone })).then((game) => {
+    import("@/app/_roxel/game/engine").then(({ startGame }) => startGame({ holder: holder.current, ...start.current, onHud: setHud, cancelled: () => gone, onLog: (...a) => logger.current(...a) })).then((game) => {
       if (!game) return;
       run.current = game;
       if (process.env.NODE_ENV !== "production" || window.location.hash === "#test") window.roxelGame = run.current;
@@ -40,21 +47,22 @@ export default function Player({ experience, look, back, signedIn }) {
     const apply = () => { const input = run.current?.input; if (!input) return; const sum = { x: 0, y: 0 }; held.forEach((k) => { const [axis, way] = KEYS[k] ?? []; if (axis) sum[axis] += way; }); input.x = Math.sign(sum.x); input.y = Math.sign(sum.y); input.jump = held.has("Space"); };
     const down = (e) => {
       if (e.target.closest?.("button,input,textarea,a") && e.code !== "Escape") { if (e.code === "Space" || e.code === "Enter") return; }
-      if (e.code === "Escape") { setMenu((m) => !m); return; }
+      if (e.code === "Escape") { if (!inside) setMenu((m) => !m); return; }
+      if (!e.repeat) run.current?.key(keyName(e.code), true);
       if (e.code === "KeyE" && run.current && !e.repeat) run.current.input.act = true;
       if (KEYS[e.code] || e.code === "Space") { held.add(e.code); apply(); e.preventDefault(); }
     };
-    const up = (e) => { held.delete(e.code); apply(); };
+    const up = (e) => { run.current?.key(keyName(e.code), false); held.delete(e.code); apply(); };
     const clear = () => { held.clear(); apply(); };
     window.addEventListener("keydown", down); window.addEventListener("keyup", up); window.addEventListener("blur", clear);
     return () => { window.removeEventListener("keydown", down); window.removeEventListener("keyup", up); window.removeEventListener("blur", clear); };
-  }, []);
+  }, [inside]);
 
   useEffect(() => { run.current?.pause(menu); }, [menu]);
   useEffect(() => {
-    if (!hud.over || !signedIn) return;
+    if (!hud.over || !signedIn || inside || experience.place) return;
     saveScore({ experienceId: experience.id, points: hud.points }).then((r) => { if (r?.ok) setBest(r.best); }).catch(() => {});
-  }, [hud.over, hud.points, signedIn, experience.id]);
+  }, [hud.over, hud.points, signedIn, inside, experience.id, experience.place]);
 
   // Left side of a touch screen is the joystick, everything else turns the camera.
   const fingers = useRef(new Map());
@@ -80,6 +88,7 @@ export default function Player({ experience, look, back, signedIn }) {
     const f = fingers.current.get(e.pointerId);
     fingers.current.delete(e.pointerId);
     if (!f || !run.current) return;
+    if (performance.now() - f.t < 260 && Math.hypot(e.clientX - f.x0, e.clientY - f.y0) < 9) { const r = e.currentTarget.getBoundingClientRect(); run.current.tap((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }
     if (f.left) { run.current.input.x = run.current.input.y = 0; setStick(null); } else if (e.pointerType === "mouse" && performance.now() - f.t < 220) run.current.input.act = true;
   };
   const zoom = (e) => { if (run.current) run.current.cam.distance = Math.max(3, Math.min(12, run.current.cam.distance + e.deltaY * 0.005)); };
@@ -87,16 +96,18 @@ export default function Player({ experience, look, back, signedIn }) {
   const racing = experience.genre === "Racing";
 
   return (
-    <div className="fixed inset-0 z-[60] bg-black select-none overflow-hidden touch-none" data-game>
+    <div className={`${inside ? "absolute" : "fixed z-[60]"} inset-0 bg-black select-none overflow-hidden touch-none`} data-game>
       <div ref={holder} className="absolute inset-0 [&>canvas]:block" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={pointerUp} onWheel={zoom} onContextMenu={(e) => e.preventDefault()} />
-      {!hud.goal && !failed && <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191b1d]"><div className="text-2xl font-bold">{experience.name}</div><div className="text-gray-400 mt-2">Loading…</div></div>}
+      {!hud.goal && !hud.ready && !failed && <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#191b1d]"><div className="text-2xl font-bold">{experience.name}</div><div className="text-gray-400 mt-2">Loading…</div></div>}
       {failed && <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#191b1d] p-6 text-center"><div>This device couldn&apos;t start 3D graphics.</div><button type="button" className={button.outline} onClick={() => router.push(back)}>Go back</button></div>}
 
       <div className="absolute top-0 inset-x-0 p-3 pt-[max(12px,env(safe-area-inset-top))] flex items-start gap-3 pointer-events-none">
-        <button type="button" aria-label="Menu" className="pointer-events-auto bg-black bg-opacity-60 rounded-lg w-11 h-11 text-xl shrink-0" onClick={() => setMenu(true)}>☰</button>
+        {!inside && <button type="button" aria-label="Menu" className="pointer-events-auto bg-black bg-opacity-60 rounded-lg w-11 h-11 text-xl shrink-0" onClick={() => setMenu(true)}>☰</button>}
         {hud.goal && <div className="bg-black bg-opacity-55 rounded-lg px-3 py-2 min-w-0"><div className="font-bold text-sm">{hud.goal}</div>{hud.hint && <div className="text-xs text-gray-300">{hud.hint}</div>}</div>}
-        <div className="ml-auto text-right bg-black bg-opacity-55 rounded-lg px-3 py-2 shrink-0" aria-live="off">{hud.time && <div className="font-black text-lg leading-tight tabular-nums">{hud.time}</div>}{hud.progress && <div className="text-sm">{hud.progress}</div>}</div>
+        {(hud.time || hud.progress) && <div className="ml-auto text-right bg-black bg-opacity-55 rounded-lg px-3 py-2 shrink-0" aria-live="off">{hud.time && <div className="font-black text-lg leading-tight tabular-nums">{hud.time}</div>}{hud.progress && <div className="text-sm">{hud.progress}</div>}</div>}
       </div>
+      {hud.health < 1 && <div role="meter" aria-label="Health" aria-valuenow={Math.round(hud.health * 100)} className="absolute top-16 right-3 w-40 h-2 bg-black bg-opacity-60 rounded overflow-hidden"><div className="h-full bg-emerald-400" style={{ width: `${hud.health * 100}%` }} /></div>}
+      {hud.gui?.length > 0 && <GameGui nodes={hud.gui} onPress={(id) => run.current?.press(id)} />}
       {hud.message && !hud.over && <div className="absolute top-1/4 inset-x-0 text-center text-4xl font-black pointer-events-none" style={{ textShadow: "0 2px 12px #000a" }}>{hud.message}</div>}
 
       {touch && !hud.over && (
@@ -110,13 +121,13 @@ export default function Player({ experience, look, back, signedIn }) {
           </div>
         </>
       )}
-      {!touch && hud.goal && !hud.over && <div className="absolute bottom-3 left-3 text-xs bg-black bg-opacity-50 rounded px-2 py-1 pointer-events-none">{racing ? "WASD or arrows to drive" : "WASD or arrows to move · Space to jump · drag to look"} · Esc for menu</div>}
+      {!touch && (hud.goal || hud.ready) && !inside && !hud.over && <div className="absolute bottom-3 left-3 text-xs bg-black bg-opacity-50 rounded px-2 py-1 pointer-events-none">{racing ? "WASD or arrows to drive" : "WASD or arrows to move · Space to jump · drag to look"} · Esc for menu</div>}
 
       {(menu || hud.over) && (
         <div className="absolute inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" aria-label={hud.over ? "Game over" : "Paused"} className="bg-[#2b2e33] rounded-xl p-6 w-full max-w-sm text-center">
             <div className="text-2xl font-black">{hud.over ? hud.title : "Paused"}</div>
-            {hud.over && <><div className="text-5xl font-black my-3">{commas(hud.points)}</div><div className="text-gray-300 text-sm">{signedIn ? (best === null ? "Saving score…" : best > hud.points ? `Your best is ${commas(best)}` : "Your best score!") : "Log in to save your scores."}</div></>}
+            {hud.over && !experience.place && <><div className="text-5xl font-black my-3">{commas(hud.points)}</div><div className="text-gray-300 text-sm">{signedIn ? (best === null ? "Saving score…" : best > hud.points ? `Your best is ${commas(best)}` : "Your best score!") : "Log in to save your scores."}</div></>}
             <div className="flex flex-col gap-2 mt-5">
               {!hud.over && <button type="button" autoFocus className={button.primary} onClick={() => setMenu(false)}>Keep playing</button>}
               <button type="button" className={hud.over ? button.primary : button.outline} onClick={() => setRound(round + 1)}>{hud.over ? "Play again" : "Restart"}</button>

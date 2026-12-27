@@ -48,3 +48,9 @@ Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/bui
 5. `npm run db:admin -- yourname` gives that account access to `/admin`.
 
 Rox is demo currency. It has no cash value and no link to Roblox or Robux.
+
+## Studio, games and apps
+
+- **Studio**: Create → Open in Studio. Places are built from parts and Lua scripts, using the usual service names. Everything runs in the player's browser, so games are single-player. An experience without a place plays a built-in game for its genre.
+- **Discord uploads**: the bot's `/roxelitem` command posts to `/api/items`. Set the same `ROXEL_API_KEY` (20 or more random characters) on this site and on the bot.
+- **Apps**: see `apps/README.md`.

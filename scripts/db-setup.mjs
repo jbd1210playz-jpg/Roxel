@@ -177,6 +177,11 @@ const schema = [
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS texture_id uuid REFERENCES assets(id)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
   `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
+  `CREATE TABLE IF NOT EXISTS places (
+    experience_id integer PRIMARY KEY REFERENCES experiences(id),
+    data jsonb NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`,
   `CREATE TABLE IF NOT EXISTS scores (
     user_id integer NOT NULL REFERENCES users(id),
     experience_id integer NOT NULL REFERENCES experiences(id),
