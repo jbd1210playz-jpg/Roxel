@@ -1,6 +1,6 @@
 # Roxel avatars
 
-Every ready-made avatar on Roxel is listed in **`avatars.json`**, and the one new players start with is in **`default.json`**. Add yours to that file, put its 3D files in **`files/`**, and commit to `master`. The list starts empty. Vercel rebuilds the site and the avatar appears in Avatar > Characters.
+Every ready-made avatar on Roxel is listed in **`avatars.json`**, and the one new players start with is in **`default.json`**. Add yours to that file, put its 3D files in **`files/`**, and commit to `master`. Vercel rebuilds the site and the avatar appears in Avatar > Characters.
 
 Admin > Avatars shows what loaded, and says what is wrong if one was skipped.
 

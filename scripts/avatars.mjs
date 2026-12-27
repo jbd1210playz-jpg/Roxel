@@ -26,6 +26,7 @@ async function open(name, kind) {
   const head = data.subarray(0, 12).toString("latin1");
   let mime = null;
   if (kind === "mesh") {
+    need(!head.startsWith("<roblox"), `"${name}" is a Roblox Studio file (.rbxm). Renaming it doesn't turn it into a 3D model. In Roblox Studio, right-click the part, choose Export Selection and add the .obj it makes.`);
     if (head.startsWith("glTF")) {
       let info = {};
       try { info = JSON.parse(data.subarray(20, 20 + data.readUInt32LE(12)).toString("utf8")); } catch { throw new Problem(`"${name}" is damaged. Export it again.`); }

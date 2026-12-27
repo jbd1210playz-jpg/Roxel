@@ -1,3 +1,20 @@
 {
-  "avatars": []
+  "avatars": [
+    {
+      "id": "my-default",
+      "name": "Default",
+      "description": "Just a regular Default.",
+      "price": 0,
+      "colors": "#8b95a3",
+      "body": {
+        "head": { "mesh": "Default/Head.glb" },
+        "torso": { "mesh": "Default/Torso.glb" },
+        "leftArm": { "mesh": "Default/LeftArm.glb" },
+        "rightArm": { "mesh": "Default/RightArm.glb" },
+        "leftLeg": { "mesh": "Default/LeftLeg.glb" },
+        "rightLeg": { "mesh": "Default/RightLeg.glb" }
+      },
+      "wear": []
+    }
+  ]
 }
