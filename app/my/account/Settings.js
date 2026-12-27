@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AccentPicker, BackgroundPicker } from "@/app/_roxel/BackgroundPicker";
-import { accentStyle, backgroundStyle } from "@/app/lib/themes";
+import { accentStyle, backgroundStyle, profilePalette } from "@/app/lib/themes";
 import { ErrorText, Label, button, input, useAction } from "@/app/_roxel/ui";
 import { shortDate } from "@/app/lib/catalog";
 import { saveAppearance, changePassword, savePrivacy, saveProfile } from "@/app/lib/roxel-actions";
@@ -31,22 +31,24 @@ function Form({ children, onSave, submit = "Save" }) {
 
 function Appearance({ me }) {
   const { run, pending, error } = useAction();
-  const [look, setLook] = useState({ site: "", banner: "", stage: "", accent: "", ...me.theme });
+  const [look, setLook] = useState({ site: "", banner: "", stage: "", accent: "", profile: "", ...me.theme });
   const [saved, setSaved] = useState(false);
+  const tint = profilePalette(look.profile);
   const set = (key) => (value) => { setSaved(false); setLook({ ...look, [key]: value }); };
   return (
     <div>
       <div className="rounded-lg overflow-hidden border border-gray-600 mb-5 bg-[#232527] p-3" style={{ ...backgroundStyle(look.site, { dim: true }), ...accentStyle(look.accent) }} data-accent={look.accent ? "" : undefined}>
         <div className="text-xs text-gray-300 mb-2">Preview</div>
-        <div className="rounded-md bg-[#393b3d] p-3 flex items-center gap-3" style={backgroundStyle(look.banner, { dim: true })}>
-          <span className="w-14 h-14 rounded-full bg-neutral-900" style={backgroundStyle(look.stage)} />
+        <div className="rounded-md p-3 flex items-center gap-3 border" style={{ ...tint.vars, background: "var(--pf-hero)", borderColor: "var(--pf-line)", ...backgroundStyle(look.banner || look.stage) }}>
+          <span className="w-14 h-14 rounded-full" style={{ backgroundColor: "var(--pf-face)" }} />
           <span className="font-bold flex-1">{me.display_name}</span>
           <span className="bg-emerald-600 rounded-lg px-3 py-1 text-sm font-medium">Button</span>
         </div>
       </div>
+      <AccentPicker label="Profile color (everyone sees this)" start="#7a1f1f" value={look.profile} onChange={set("profile")} />
       <BackgroundPicker label="Site background (only you see this)" value={look.site} onChange={set("site")} />
       <BackgroundPicker label="Profile banner (everyone sees this)" value={look.banner} onChange={set("banner")} />
-      <BackgroundPicker label="Behind your avatar (everyone sees this)" value={look.stage} onChange={set("stage")} />
+      <BackgroundPicker label="Behind your avatar in the editor" value={look.stage} onChange={set("stage")} />
       <AccentPicker value={look.accent} onChange={set("accent")} />
       <ErrorText>{error}</ErrorText>
       <button type="button" disabled={pending} className={button.primary} onClick={() => run(() => saveAppearance(look), () => setSaved(true))}>{pending ? "Saving…" : "Save"}</button>

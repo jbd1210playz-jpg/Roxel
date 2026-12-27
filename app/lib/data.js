@@ -13,7 +13,8 @@ export const toId = (value) => (/^[1-9]\d{0,8}$/.test(String(value)) ? Number(va
 const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color, u.theme,
   u.inventory_privacy, u.friend_privacy, u.created_at,
   COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
-    'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust) ORDER BY i.type)
+    'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust,
+    'price', i.price, 'on_sale', i.on_sale, 'limited', i.limited) ORDER BY i.type)
     FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
 const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
@@ -37,6 +38,8 @@ export const getProfile = cache(async (id) => {
       (SELECT count(*)::int FROM friendships WHERE accepted AND u.id IN (requester_id, addressee_id)) AS friends,
       (SELECT count(*)::int FROM follows WHERE followed_id = u.id) AS followers,
       (SELECT count(*)::int FROM follows WHERE follower_id = u.id) AS following,
+      u.is_owner, COALESCE(u.last_seen > now() - interval '5 minutes', false) AS online,
+      (SELECT COALESCE(sum(i.price), 0)::int FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = u.id AND i.limited IS NOT NULL) AS rap,
       (SELECT COALESCE(sum(visits), 0)::int FROM experiences WHERE creator_id = u.id AND is_public) AS place_visits
     FROM users u WHERE u.id = $1`, [id]);
   return user ?? null;
@@ -107,6 +110,24 @@ export async function getInventory(userId) {
     JOIN items i ON i.id = v.item_id JOIN users c ON c.id = i.creator_id
     WHERE v.user_id = $1 ORDER BY v.acquired_at DESC, i.id DESC`, [userId]);
 }
+
+// Limited items someone owns, for the trade page.
+export const getTradable = (userId) => db()`
+  SELECT i.id, i.name, i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, i.icon_id, i.price, i.limited, v.serial
+  FROM inventory v JOIN items i ON i.id = v.item_id
+  WHERE v.user_id = ${userId} AND i.limited IS NOT NULL AND v.serial IS NOT NULL ORDER BY i.price DESC, i.id LIMIT 500`;
+
+const TRADE_BOXES = {
+  inbound: "t.recipient_id = $1 AND t.status = 'pending'", outbound: "t.sender_id = $1 AND t.status = 'pending'",
+  completed: "$1 IN (t.sender_id, t.recipient_id) AND t.status = 'accepted'",
+  inactive: "$1 IN (t.sender_id, t.recipient_id) AND t.status IN ('declined', 'cancelled')",
+};
+export const getTrades = (userId, box) => db()(`SELECT t.*, p.id AS person_id, p.username, p.display_name, p.skin_color, p.is_verified,
+    COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2,
+      'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'price', i.price, 'serial', x.serial, 'mine', x.owner_id = $1) ORDER BY i.price DESC, i.id)
+      FROM trade_items x JOIN items i ON i.id = x.item_id WHERE x.trade_id = t.id), '[]'::json) AS items
+  FROM trades t JOIN users p ON p.id = CASE WHEN t.sender_id = $1 THEN t.recipient_id ELSE t.sender_id END
+  WHERE ${TRADE_BOXES[box]} ORDER BY t.updated_at DESC, t.id DESC LIMIT 50`, [userId]);
 
 export async function getOwnedIds(userId) {
   if (!userId) return new Set();
@@ -227,7 +248,7 @@ export async function getAdminData({ tab, keyword, page }) {
   const query = {
     users: `${people} WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
     staff: `${people} WHERE (is_admin AND $1::text IS NULL) OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY is_owner DESC, is_admin DESC, id`,
-    items: `SELECT ${ITEM_FIELDS} FROM items i JOIN users c ON c.id = i.creator_id
+    items: `SELECT ${ITEM_FIELDS}, (SELECT count(*)::int FROM inventory v WHERE v.item_id = i.id) AS owners FROM items i JOIN users c ON c.id = i.creator_id
       WHERE $1::text IS NULL OR i.name ILIKE $1 ORDER BY i.id DESC`,
     experiences: `SELECT ${EXPERIENCE_FIELDS} FROM experiences e JOIN users c ON c.id = e.creator_id
       WHERE $1::text IS NULL OR e.name ILIKE $1 ORDER BY e.id DESC`,

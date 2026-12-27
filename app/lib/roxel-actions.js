@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
-import { db, getMe } from "./data";
+import { canSeeInventory, db, getMe, getProfile } from "./data";
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { cleanPlace } from "../_roxel/studio/tree";
 import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
@@ -38,16 +38,18 @@ const buy = action(z.object({ itemId: id, price: z.number().int().min(0) }), asy
     // already owned the inventory insert fails and the charge is rolled back.
     const rows = await sql`
       WITH item AS (
-        SELECT id, name, price, creator_id FROM items WHERE id = ${itemId} AND on_sale AND price = ${price}
+        SELECT id, name, price, creator_id, limited, minted FROM items
+        WHERE id = ${itemId} AND on_sale AND price = ${price} AND (limited IS NULL OR minted < limited) FOR UPDATE
       ), debit AS (
         UPDATE users u SET robux = u.robux - item.price FROM item
         WHERE u.id = ${me.id} AND u.robux >= item.price RETURNING u.robux
       ), owned AS (
-        INSERT INTO inventory (user_id, item_id) SELECT ${me.id}::int, item.id FROM item, debit RETURNING item_id
+        INSERT INTO inventory (user_id, item_id, serial)
+        SELECT ${me.id}::int, item.id, CASE WHEN item.limited IS NOT NULL THEN item.minted + 1 END FROM item, debit RETURNING item_id, serial
       ), credit AS (
         UPDATE users u SET robux = u.robux + item.price FROM item, owned WHERE u.id = item.creator_id AND item.price > 0
       ), sold AS (
-        UPDATE items SET sales = items.sales + 1 FROM owned WHERE items.id = owned.item_id
+        UPDATE items SET sales = items.sales + 1, minted = COALESCE(owned.serial, items.minted) FROM owned WHERE items.id = owned.item_id
       ), log AS (
         INSERT INTO transactions (user_id, kind, amount, item_id)
         SELECT ${me.id}::int, 'purchase', -item.price, item.id FROM item, owned
@@ -60,9 +62,10 @@ const buy = action(z.object({ itemId: id, price: z.number().int().min(0) }), asy
     if (error.code === "23505") return { error: "You already own this item." };
     throw error;
   }
-  const [item] = await sql`SELECT price, on_sale FROM items WHERE id = ${itemId}`;
+  const [item] = await sql`SELECT price, on_sale, limited, minted FROM items WHERE id = ${itemId}`;
   if (!item) return { error: "This item no longer exists." };
   if (!item.on_sale) return { error: "This item is off sale." };
+  if (item.limited && item.minted >= item.limited) return { error: "This limited is sold out. You can still trade for one." };
   if (item.price !== price) return { error: "The price changed. Refresh and try again." };
   return { error: "You don't have enough Rox." };
 });
@@ -206,7 +209,7 @@ const password = action(z.object({
 export async function changePassword(input) { return password(input); }
 
 const background = z.string().refine(isBackground, "Pick a background.");
-const appearance = action(z.object({ site: background, banner: background, stage: background, accent: z.string().refine(isAccent, "Pick a color.") }),
+const appearance = action(z.object({ site: background, banner: background, stage: background, accent: z.string().refine(isAccent, "Pick a color."), profile: z.string().refine(isAccent, "Pick a color.") }),
   async (me, theme, sql) => { await sql`UPDATE users SET theme = ${JSON.stringify(theme)}::jsonb WHERE id = ${me.id}`; });
 export async function saveAppearance(input) { return appearance(input); }
 
@@ -262,6 +265,57 @@ const item = action(itemSchema, async (me, i, sql) => {
     ) INSERT INTO inventory (user_id, item_id) SELECT creator_id, id FROM made`;
 });
 export async function saveItem(input) { return item(input); }
+
+// ---- trades ----
+const side = z.array(id).min(1, "Pick at least one item from each side.").max(4, "Up to 4 items on each side.").refine((a) => new Set(a).size === a.length, "Each item can only be added once.");
+const rox = z.number().int("Rox must be a whole number.").min(0, "Rox can't be negative.").max(1000000, "Up to 1,000,000 Rox.");
+const offer = action(z.object({ userId: id, give: side, want: side, giveRox: rox, wantRox: rox }), async (me, t, sql) => {
+  if (t.userId === me.id) return { error: "You can't trade with yourself." };
+  const them = await getProfile(t.userId);
+  if (!them) return { error: "That user no longer exists." };
+  if (!(await canSeeInventory(me, them))) return { error: "This user's inventory is private, so you can't trade with them." };
+  if (me.robux < t.giveRox) return { error: "You don't have that much Rox." };
+  if (t.give.some((i) => t.want.includes(i))) return { error: "You can't trade an item for the same item." };
+  const rows = await sql`WITH wanted AS (
+      SELECT v.item_id, v.user_id, v.serial FROM inventory v JOIN items i ON i.id = v.item_id AND i.limited IS NOT NULL AND v.serial IS NOT NULL
+      WHERE (v.user_id = ${me.id} AND v.item_id = ANY(${t.give}::int[])) OR (v.user_id = ${t.userId} AND v.item_id = ANY(${t.want}::int[]))
+    ), clash AS (
+      SELECT 1 FROM inventory WHERE (user_id = ${t.userId} AND item_id = ANY(${t.give}::int[])) OR (user_id = ${me.id} AND item_id = ANY(${t.want}::int[]))
+    ), made AS (
+      INSERT INTO trades (sender_id, recipient_id, sender_rox, recipient_rox)
+      SELECT ${me.id}::int, ${t.userId}::int, ${t.giveRox}::int, ${t.wantRox}::int
+      WHERE (SELECT count(*) FROM wanted) = ${t.give.length + t.want.length}::int AND NOT EXISTS (SELECT 1 FROM clash)
+        AND (SELECT count(*) FROM trades WHERE sender_id = ${me.id} AND status = 'pending') < 30
+      RETURNING id
+    ), kept AS (
+      INSERT INTO trade_items (trade_id, item_id, owner_id, serial) SELECT made.id, w.item_id, w.user_id, w.serial FROM made, wanted w
+    ) SELECT id FROM made`;
+  if (rows.length) return { ok: true, id: rows[0].id };
+  const [why] = await sql`SELECT (SELECT count(*)::int FROM trades WHERE sender_id = ${me.id} AND status = 'pending') AS open,
+    EXISTS (SELECT 1 FROM inventory WHERE user_id = ${t.userId} AND item_id = ANY(${t.give}::int[])) AS they,
+    EXISTS (SELECT 1 FROM inventory WHERE user_id = ${me.id} AND item_id = ANY(${t.want}::int[])) AS i`;
+  if (why.they) return { error: `${them.display_name} already owns something you're offering.` };
+  if (why.i) return { error: "You already own something you're asking for." };
+  if (why.open >= 30) return { error: "You have 30 open offers. Cancel one first." };
+  return { error: "One of these items has changed hands. Refresh and try again." };
+});
+export async function sendTrade(input) { return offer(input); }
+
+const TRADE_ERRORS = {
+  gone: "This trade is no longer open.", sender_rox: "They don't have enough Rox for this trade anymore.", recipient_rox: "You don't have enough Rox for this trade.",
+  missing: "One of these items has changed hands, so this trade can't go through.", duplicate: "One of you already owns an item in this trade.",
+};
+const answer = action(z.object({ tradeId: id, what: z.enum(["accept", "decline", "cancel"]) }), async (me, { tradeId, what }, sql) => {
+  if (what === "accept") {
+    const [{ result }] = await sql`SELECT accept_trade(${tradeId}::int, ${me.id}::int) AS result`;
+    return result === "ok" ? { ok: true } : { error: TRADE_ERRORS[result] };
+  }
+  const rows = what === "cancel"
+    ? await sql`UPDATE trades SET status = 'cancelled', updated_at = now() WHERE id = ${tradeId} AND sender_id = ${me.id} AND status = 'pending' RETURNING id`
+    : await sql`UPDATE trades SET status = 'declined', updated_at = now() WHERE id = ${tradeId} AND recipient_id = ${me.id} AND status = 'pending' RETURNING id`;
+  return rows.length ? { ok: true } : { error: TRADE_ERRORS.gone };
+});
+export async function answerTrade(input) { return answer(input); }
 
 // ---- messages, groups, reports, codes ----
 const message = action(z.object({ userId: id, body: z.string().trim().min(1, "Write a message first.").max(1000, "Messages can be up to 1,000 characters.") }),
@@ -423,7 +477,7 @@ export async function adminAdjustRox(input) { return adjust(input); }
 const flag = action(z.object({ userId: id, field: z.enum(["verified", "admin"]), on: z.boolean() }),
   async (me, { userId, field, on }, sql) => {
     if (field === "verified") { await sql`UPDATE users SET is_verified = ${on} WHERE id = ${userId}`; return { ok: true }; }
-    if (!me.is_owner) return { error: "Only the owner can change staff." };
+    if (!me.is_owner) return { error: "Only the founder can change staff." };
     if (userId === me.id) return { error: "You can't remove your own admin access." };
     await sql`UPDATE users SET is_admin = ${on} WHERE id = ${userId} AND NOT is_owner`;
   }, { admin: true });
@@ -440,3 +494,9 @@ const listing = action(z.object({ kind: z.enum(["item", "experience"]), id, on: 
     else await sql`UPDATE experiences SET is_public = ${on} WHERE id = ${target}`;
   }, { admin: true });
 export async function adminSetListing(input) { return listing(input); }
+
+const limit = action(z.object({ itemId: id, copies: z.coerce.number().int("Enter a whole number.").min(1, "Enter how many copies.").max(1000000) }), async (me, { itemId, copies }, sql) => {
+  const [{ result }] = await sql`SELECT make_limited(${itemId}::int, ${copies}::int) AS result`;
+  return result === "ok" ? { ok: true } : { error: result === "few" ? "More people than that already own it." : "This item is already limited." };
+}, { admin: true });
+export async function adminMakeLimited(input) { return limit(input); }

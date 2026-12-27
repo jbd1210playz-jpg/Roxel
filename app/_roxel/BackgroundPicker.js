@@ -31,16 +31,16 @@ export function BackgroundPicker({ label, value, onChange }) {
   );
 }
 
-export function AccentPicker({ value, onChange }) {
+export function AccentPicker({ label = "Button color", start = "#059669", value, onChange }) {
   return (
     <fieldset className="mb-5">
-      <legend className="text-sm font-bold text-neutral-400 mb-2">Button color</legend>
+      <legend className="text-sm font-bold text-neutral-400 mb-2">{label}</legend>
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" aria-pressed={!value} onClick={() => onChange("")} className={`${ring(!value)} px-3 py-1 text-sm`}>Default</button>
         {Object.entries(ACCENTS).map(([key, color]) => (
           <button key={key} type="button" aria-label={key} aria-pressed={value === key} onClick={() => onChange(key)} className={`w-9 h-9 rounded-full border-2 ${value === key ? "border-white" : "border-transparent"}`} style={{ backgroundColor: color }} />
         ))}
-        <label className="flex items-center gap-2 text-sm ml-2">Your own<input type="color" value={value.startsWith("#") ? value : "#059669"} onChange={(e) => onChange(e.target.value)} className="w-12 h-8 bg-transparent" /></label>
+        <label className="flex items-center gap-2 text-sm ml-2">Your own<input type="color" value={value.startsWith("#") ? value : start} onChange={(e) => onChange(e.target.value)} className="w-12 h-8 bg-transparent" /></label>
       </div>
     </fieldset>
   );

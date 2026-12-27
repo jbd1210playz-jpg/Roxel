@@ -26,3 +26,7 @@
   footer .justify-between { flex-wrap: wrap; justify-content: center; gap: 8px 0; }
   .header { padding-top: env(safe-area-inset-top); }
 }
+
+/* Profiles take their panels from the color their owner picked. */
+[data-profile] .section, [data-profile] .bg-neutral-700 { background-color: var(--pf-panel); }
+[data-profile] .bg-neutral-900 { background-color: var(--pf-strong); }

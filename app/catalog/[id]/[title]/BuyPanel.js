@@ -25,6 +25,7 @@ export function ItemPreview({ item, skin, worn }) {
 export default function BuyPanel({ item, owned, equipped, balance }) {
   const [open, setOpen] = useState(false);
   const [bought, setBought] = useState(false);
+  const soldOut = item.limited && item.minted >= item.limited;
   const { run, pending, error, setError } = useAction();
   const close = () => { setOpen(false); setBought(false); setError(null); };
   const wear = (on) => run(() => setEquipped({ itemId: item.id, on }), close);
@@ -38,8 +39,8 @@ export default function BuyPanel({ item, owned, equipped, balance }) {
           <span className="text-gray-300">You own this item.</span>
         </div>
       ) : (
-        <button type="button" disabled={!item.on_sale} className={`${button.primary} w-52`} onClick={() => setOpen(true)}>
-          {item.on_sale ? (item.price ? "Buy" : "Get") : "Off Sale"}
+        <button type="button" disabled={!item.on_sale || soldOut} className={`${button.primary} w-52`} onClick={() => setOpen(true)}>
+          {soldOut ? "Sold Out" : item.on_sale ? (item.price ? "Buy" : "Get") : "Off Sale"}
         </button>
       )}
       {!open && <ErrorText>{error}</ErrorText>}

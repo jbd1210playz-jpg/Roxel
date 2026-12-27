@@ -166,6 +166,8 @@ const schema = [
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner boolean NOT NULL DEFAULT false`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen timestamptz`,
   `ALTER TABLE groups ADD COLUMN IF NOT EXISTS is_verified boolean NOT NULL DEFAULT false`,
+  // The founder account. This only runs while the site has no owner, so it can't take over later.
+  `UPDATE users SET is_owner = true, is_admin = true, is_verified = true, theme = theme || '{"profile":"red"}' WHERE username = 'pcall' AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner)`,
   `UPDATE users SET is_owner = true WHERE NOT EXISTS (SELECT 1 FROM users WHERE is_owner) AND id = (SELECT min(id) FROM users WHERE is_admin)`,
   `CREATE TABLE IF NOT EXISTS assets (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -177,6 +179,75 @@ const schema = [
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS texture_id uuid REFERENCES assets(id)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
   `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
+  // Limited items: a fixed number of numbered copies, which people can trade.
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS limited integer CHECK (limited > 0)`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS minted integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS serial integer`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS inventory_serial_idx ON inventory (item_id, serial)`,
+  `CREATE TABLE IF NOT EXISTS trades (
+    id serial PRIMARY KEY,
+    sender_id integer NOT NULL REFERENCES users(id),
+    recipient_id integer NOT NULL REFERENCES users(id),
+    sender_rox integer NOT NULL DEFAULT 0 CHECK (sender_rox >= 0),
+    recipient_rox integer NOT NULL DEFAULT 0 CHECK (recipient_rox >= 0),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (sender_id <> recipient_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS trades_sender_idx ON trades (sender_id, id DESC)`,
+  `CREATE INDEX IF NOT EXISTS trades_recipient_idx ON trades (recipient_id, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS trade_items (
+    trade_id integer NOT NULL REFERENCES trades(id),
+    item_id integer NOT NULL REFERENCES items(id),
+    owner_id integer NOT NULL REFERENCES users(id),
+    serial integer NOT NULL,
+    PRIMARY KEY (trade_id, item_id)
+  )`,
+  // Swaps everything in one go, or returns why it can't. Both people are locked first (lowest id first),
+  // so two trades over the same item can't both go through.
+  `CREATE OR REPLACE FUNCTION accept_trade(p_trade integer, p_user integer) RETURNS text LANGUAGE plpgsql AS $$
+  DECLARE t trades; n integer;
+  BEGIN
+    SELECT * INTO t FROM trades WHERE id = p_trade AND recipient_id = p_user AND status = 'pending' FOR UPDATE;
+    IF NOT FOUND THEN RETURN 'gone'; END IF;
+    PERFORM 1 FROM users WHERE id IN (t.sender_id, t.recipient_id) ORDER BY id FOR UPDATE;
+    IF (SELECT robux FROM users WHERE id = t.sender_id) < t.sender_rox THEN RETURN 'sender_rox'; END IF;
+    IF (SELECT robux FROM users WHERE id = t.recipient_id) < t.recipient_rox THEN RETURN 'recipient_rox'; END IF;
+    SELECT count(*) INTO n FROM trade_items i WHERE i.trade_id = t.id AND NOT EXISTS (
+      SELECT 1 FROM inventory v WHERE v.user_id = i.owner_id AND v.item_id = i.item_id AND v.serial = i.serial);
+    IF n > 0 THEN RETURN 'missing'; END IF;
+    SELECT count(*) INTO n FROM trade_items i JOIN inventory v ON v.item_id = i.item_id
+      WHERE i.trade_id = t.id AND v.user_id = CASE WHEN i.owner_id = t.sender_id THEN t.recipient_id ELSE t.sender_id END;
+    IF n > 0 THEN RETURN 'duplicate'; END IF;
+    DELETE FROM equipped q USING trade_items i WHERE i.trade_id = t.id AND q.user_id = i.owner_id AND q.item_id = i.item_id;
+    DELETE FROM inventory v USING trade_items i WHERE i.trade_id = t.id AND v.user_id = i.owner_id AND v.item_id = i.item_id;
+    INSERT INTO inventory (user_id, item_id, serial)
+      SELECT CASE WHEN owner_id = t.sender_id THEN t.recipient_id ELSE t.sender_id END, item_id, serial FROM trade_items WHERE trade_id = t.id;
+    UPDATE users SET robux = robux - t.sender_rox + t.recipient_rox WHERE id = t.sender_id;
+    UPDATE users SET robux = robux - t.recipient_rox + t.sender_rox WHERE id = t.recipient_id;
+    IF t.sender_rox <> t.recipient_rox THEN
+      INSERT INTO transactions (user_id, kind, amount, note) VALUES
+        (t.sender_id, 'adjustment', t.recipient_rox - t.sender_rox, 'Trade #' || t.id),
+        (t.recipient_id, 'adjustment', t.sender_rox - t.recipient_rox, 'Trade #' || t.id);
+    END IF;
+    UPDATE trades SET status = 'accepted', updated_at = now() WHERE id = t.id;
+    RETURN 'ok';
+  END $$`,
+  // Turns an item into a limited. Everyone who already owns it gets a number, oldest owner first.
+  `CREATE OR REPLACE FUNCTION make_limited(p_item integer, p_copies integer) RETURNS text LANGUAGE plpgsql AS $$
+  DECLARE owners integer;
+  BEGIN
+    PERFORM 1 FROM items WHERE id = p_item AND limited IS NULL FOR UPDATE;
+    IF NOT FOUND THEN RETURN 'already'; END IF;
+    SELECT count(*) INTO owners FROM inventory WHERE item_id = p_item;
+    IF p_copies < GREATEST(owners, 1) THEN RETURN 'few'; END IF;
+    UPDATE inventory v SET serial = r.n FROM (
+      SELECT user_id, row_number() OVER (ORDER BY acquired_at, user_id) AS n FROM inventory WHERE item_id = p_item
+    ) r WHERE v.item_id = p_item AND v.user_id = r.user_id;
+    UPDATE items SET limited = p_copies, minted = owners WHERE id = p_item;
+    RETURN 'ok';
+  END $$`,
   `CREATE TABLE IF NOT EXISTS places (
     experience_id integer PRIMARY KEY REFERENCES experiences(id),
     data jsonb NOT NULL,
@@ -307,6 +378,13 @@ if (itemCount === 0) {
       JOIN inventory v ON v.item_id = i.id AND v.user_id = ${Number(userId)}
       WHERE i.name = ANY(${names})
       ON CONFLICT DO NOTHING`;
+  }
+}
+
+const [{ count: limitedCount }] = await sql`SELECT count(*)::int AS count FROM items WHERE limited IS NOT NULL`;
+if (limitedCount === 0) {
+  for (const [name, copies] of [["Midnight Crown", 100], ["Ember Wings", 300], ["Retired Founder Cape", 50], ["Swamp Witch Hat", 500]]) {
+    await sql`SELECT make_limited(id, ${copies}::int) FROM items WHERE name = ${name} AND creator_id = ANY(${[roxel, nova, kit]})`;
   }
 }
 

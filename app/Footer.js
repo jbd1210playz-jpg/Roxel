@@ -9,6 +9,7 @@ export default function Footer() {
           <FooterLink href="/info/jobs">Jobs</FooterLink>
           <FooterLink href="/info/blog">Blog</FooterLink>
           <FooterLink href="/info/parents">Parents</FooterLink>
+          <FooterLink href="/download">Download</FooterLink>
           <FooterLink href="/giftcards">Gift Cards</FooterLink>
           <FooterLink href="/info/help">Help</FooterLink>
           <FooterLink href="/info/terms">Terms</FooterLink>

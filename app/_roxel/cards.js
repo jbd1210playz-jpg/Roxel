@@ -8,12 +8,18 @@ import { compact, slugify } from "../lib/catalog";
 export const itemHref = (item) => `/catalog/${item.id}/${slugify(item.name)}`;
 export const experienceHref = (e) => `/games/${e.id}/${slugify(e.name)}`;
 
+export const LimitedTag = ({ children }) => (
+  <span className="absolute top-2 left-2 rounded-full bg-black bg-opacity-70 px-2 py-0.5 text-xs font-bold flex items-center gap-1"><Spark />{children}</span>
+);
+export const Spark = () => <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true"><path d="M6 0Q6.6 5.4 12 6 6.6 6.6 6 12 5.4 6.6 0 6 5.4 5.4 6 0Z" fill="currentColor" /></svg>;
+
 export function ItemCard({ item, owned = false }) {
   return (
     <div className="min-w-0">
       <Link href={itemHref(item)} className="hover:no-underline block">
         <div className="section rounded-lg aspect-square p-3 relative">
           <ItemArt item={item} className="w-full h-full" />
+          {item.limited && <LimitedTag>{item.minted >= item.limited ? "Sold out" : "Limited"}</LimitedTag>}
           {owned && <span className="absolute bottom-2 left-2 bg-emerald-600 rounded px-2 text-xs font-medium">Owned</span>}
         </div>
         <div className="font-bold mt-1 truncate">{item.name}</div>

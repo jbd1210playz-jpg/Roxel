@@ -7,7 +7,7 @@ import { button, input, useAction } from "../_roxel/ui";
 import { commas, shortDate } from "../lib/catalog";
 import Avatar from "../_roxel/Avatar";
 import { GroupIcon } from "../_roxel/cards";
-import { adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing } from "../lib/roxel-actions";
+import { adminMakeLimited, adminVerifyGroup, adminCreateCode, adminResolveReport, adminAdjustRox, adminSetFlag, adminSetListing } from "../lib/roxel-actions";
 
 const cell = "p-3 align-middle";
 
@@ -47,7 +47,7 @@ function StaffRow({ user, isOwner }) {
   return (
     <tr className="border-t border-[#26282e]">
       <td className={cell}><Person user={user} /></td>
-      <td className={cell}>{user.is_owner ? "Owner" : user.is_admin ? "Admin" : "Member"}</td>
+      <td className={cell}>{user.is_owner ? "Founder" : user.is_admin ? "Admin" : "Member"}</td>
       <td className={cell}>
         {!user.is_owner && isOwner && <button type="button" disabled={pending} className={`${user.is_admin ? button.outline : button.primary} !py-1`} onClick={() => run(() => adminSetFlag({ userId: user.id, field: "admin", on: !user.is_admin }))}>{user.is_admin ? "Remove Admin" : "Make Admin"}</button>}
         {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
@@ -78,6 +78,16 @@ function ListingRow({ row, kind }) {
       <td className={cell}><Link href={`/users/${row.creator_id}/profile`}>{row.creator_name}</Link></td>
       <td className={cell}>{kind === "item" ? <Price price={row.price} /> : row.genre}</td>
       <td className={cell}>{commas(kind === "item" ? row.sales : row.visits)}</td>
+      {kind === "item" && (
+        <td className={cell}>
+          {row.limited ? `${commas(row.minted)} of ${commas(row.limited)}` : (
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); const form = e.currentTarget; run(() => adminMakeLimited({ itemId: row.id, copies: form.copies.value })); }}>
+              <input name="copies" type="number" min={Math.max(1, row.owners)} required placeholder="Copies" aria-label={`Copies of ${row.name}`} className={`${input} !w-24`} />
+              <button disabled={pending} className={`${button.outline} !py-1`}>Make limited</button>
+            </form>
+          )}
+        </td>
+      )}
       <td className={cell}>
         <Toggle on={on} label={kind === "item" ? "On Sale" : "Public"} disabled={pending} onClick={() => run(() => adminSetListing({ kind, id: row.id, on: !on }))} />
         {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
@@ -126,7 +136,7 @@ const CodeRow = ({ row }) => (
 );
 
 export default function AdminTable({ tab, rows, isOwner }) {
-  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified"], staff: ["User", "Role", ""], groups: ["Group", "Owner", "Members", "Verified"], items: ["ID", "Item", "Creator", "Price", "Sales", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
+  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified"], staff: ["User", "Role", ""], groups: ["Group", "Owner", "Members", "Verified"], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
   const empty = !rows.length && <div className="bg-[#15161a] border border-[#26282e] rounded-2xl p-8 text-center text-gray-300">No results.</div>;
   const show = (row) => {
     if (tab === "users") return <UserRow key={row.id} user={row} />;

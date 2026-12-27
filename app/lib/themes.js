@@ -37,6 +37,18 @@ export function accentStyle(value) {
   return { "--accent": color, "--accent-ink": 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36 ? "#14171a" : "#ffffff" };
 }
 
+// The colors of a profile, all made from the one color its owner picked. Lightness is fixed so white text stays readable.
+export function profilePalette(value) {
+  const hex = ACCENTS[value] ?? (value && isAccent(value) ? value : "");
+  if (!hex) return { page: "", vars: { "--pf-panel": "#2b2d30", "--pf-strong": "#43464a", "--pf-line": "#4b4f54", "--pf-hero": "radial-gradient(90% 90% at 50% 20%,#3a3d41,#232527)", "--pf-face": "#33363a" } };
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, l = (max + min) / 2;
+  const h = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const s = Math.min(0.6, d ? d / (1 - Math.abs(2 * l - 1)) : 0) * 100;
+  const tone = (light) => `hsl(${Math.round(h * 60)} ${Math.round(s)}% ${light}%)`;
+  return { page: tone(9), vars: { "--pf-panel": tone(17.5), "--pf-strong": tone(25), "--pf-line": tone(29), "--pf-hero": `radial-gradient(90% 90% at 50% 20%,${tone(23)},${tone(13)})`, "--pf-face": tone(17.5) } };
+}
+
 export const EMBLEM_SHAPES = ["shield", "circle", "square", "hexagon", "diamond", "banner"];
 export const EMBLEM_SYMBOLS = ["letter", "crown", "star", "bolt", "fire", "dragon", "gamepad", "ghost", "rocket", "skull", "leaf", "gem", "paw", "music", "anchor", "mountain", "heart", "hammer", "moon", "palette"];
 export const GROUP_LOOK = { shape: "shield", symbol: "letter", color: "#2f4f8f", color2: "#ffffff", banner: "graphite" };

@@ -39,6 +39,7 @@ export default async function ItemPage({ params }) {
           </div>
           <dl className="grid grid-cols-[110px_1fr] gap-y-3 mt-6 text-gray-200">
             <dt className="text-gray-400 font-medium">Type</dt><dd>{ITEM_TYPES[item.type].one}</dd>
+            {item.limited && <><dt className="text-gray-400 font-medium">Limited</dt><dd>{commas(item.limited - item.minted)} of {commas(item.limited)} copies left. People can trade it.</dd></>}
             <dt className="text-gray-400 font-medium">Sales</dt><dd>{commas(item.sales)}</dd>
             <dt className="text-gray-400 font-medium">Created</dt><dd>{shortDate(item.created_at)}</dd>
             <dt className="text-gray-400 font-medium">Description</dt><dd className="whitespace-pre-wrap break-words min-w-0">{item.description || "No description."}</dd>

@@ -3,16 +3,18 @@ import React from 'react';
 import ProfileGroupCarousel from './ProfileGroupCarousel';
 import RobloxBadge from './RobloxBadge';
 import Container from '@/app/Container';
-import AvatarPreviewer from './AvatarPreviewer';
-import ProfilePreviousUsernames from './PreviousUsernames';
+import ProfileHero from './ProfileHero';
+import ProfileActions, { More } from './ProfileActions';
+import WornRow from './WornRow';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { faCrown, faShieldHalved, faUser } from '@fortawesome/free-solid-svg-icons';
 import { notFound } from 'next/navigation';
 import Avatar from '@/app/_roxel/Avatar';
-import FriendButtons from '@/app/_roxel/FriendButtons';
 import { ExperienceCard, ItemCard, UserCard } from '@/app/_roxel/cards';
-import { backgroundStyle } from '@/app/lib/themes';
+import { backgroundStyle, profilePalette } from '@/app/lib/themes';
 import { commas, compact } from '@/app/lib/catalog';
 import {
-  getCreations, getFavoriteExperiences, getGroups, getMe, getPeople, getProfile, getRelation, toId,
+  canSeeInventory, getCreations, getFavoriteExperiences, getGroups, getMe, getPeople, getProfile, getRelation, toId,
 } from '@/app/lib/data';
 
 export async function generateMetadata({ params }) {
@@ -28,72 +30,63 @@ export default async function UserProfile({ params, searchParams }) {
   const showCreations = (await searchParams).tab === 'creations';
   const me = await getMe();
   const isMe = me?.id === id;
-  const [relation, friends, favorites, creations, groups] = await Promise.all([
+  const [relation, friends, favorites, creations, groups, canSee] = await Promise.all([
     me && !isMe ? getRelation(me.id, id) : { friendship: 'none', follows: false },
     getPeople(id, 'friends', 9),
     getFavoriteExperiences(id, 6),
     showCreations ? getCreations(id) : null,
     getGroups({ userId: id }),
+    canSeeInventory(me, profileUser),
   ]);
 
-  const isPremium = true;
-  const isVerified = profileUser.is_verified;
+  const { page, vars } = profilePalette(profileUser.theme.profile);
+  const banner = profileUser.theme.banner || profileUser.theme.stage;
+  const chip = (href, text, strong) => (
+    <Link href={href} className={`rounded-full px-3 h-8 inline-flex items-center text-sm font-bold hover:no-underline hover:brightness-125 ${strong ? '' : 'text-gray-300'}`} style={{ backgroundColor: strong ? 'var(--pf-strong)' : 'var(--pf-panel)' }}>{text}</Link>
+  );
+  const tab = (href, text, on) => (
+    <Link href={href} aria-current={on ? 'page' : undefined} className={`py-3 text-sm text-center font-bold border-b-2 -mb-px hover:no-underline ${on ? 'border-white' : 'border-transparent text-gray-300'}`}>{text}</Link>
+  );
 
   return (
-    <div className="max-w-5xl mx-auto mt-4 px-3 md:px-0">
-      <div className="section p-4" style={backgroundStyle(profileUser.theme.banner, { dim: true })}>
-        <div className="flex flex-wrap gap-y-3">
-          <div
-            className="w-32 h-32 rounded-full overflow-hidden bg-[#656668]"
-          >
+    <div className="max-w-[970px] mx-auto pt-6 px-3 lg:px-0" style={vars} data-profile={page ? '' : undefined}>
+      {page && <style>{`.roxel-scroller{background:${page}}`}</style>}
+      <ProfileHero skin={profileUser.skin_color} items={profileUser.worn} name={profileUser.display_name} style={backgroundStyle(banner)} />
+      <div className="flex flex-wrap gap-x-3 gap-y-3 -mt-[21px] relative">
+        <div className="relative w-32 h-32 shrink-0">
+          <div className="w-32 h-32 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--pf-face)' }}>
             <Avatar view="head" skin={profileUser.skin_color} items={profileUser.worn} className="w-full h-full" label={profileUser.display_name} />
           </div>
-          <div className="flex flex-col leading-tight ml-3">
-            <div className="flex flex-grow-0 gap-2">
-              <span className="text-[32px] font-extrabold">{profileUser.display_name}</span>
-              {(isVerified && <span className="icon-verified-large mt-1" title="Verified Badge Icon" />)
-              || (isPremium && <span className="icon-premium-profile mt-1" title="Premium Badge Icon" />)}
-            </div>
-            <span className="text-gray-400 text-sm">
-              @{profileUser.username}
-            </span>
-
-            <div className="mt-auto font-medium flex flex-row">
-              <Link href={`/users/${id}/friends`}>
-                {compact(profileUser.friends)}
-              </Link>
-              {' '}
-              <span className="text-sm font-normal text-gray-400 mr-3 ml-1">Friends</span>
-              <Link href={`/users/${id}/friends/followers`}>
-                {compact(profileUser.followers)}
-              </Link>
-              {' '}
-              <span className="text-sm font-normal text-gray-400 mr-3 ml-1">Followers</span>
-              <Link href={`/users/${id}/friends/following`}>
-                {compact(profileUser.following)}
-              </Link>
-              {' '}
-              <span className="text-sm font-normal text-gray-400 ml-1">Following</span>
-            </div>
-          </div>
-          <div className="ml-auto self-end">
-            {isMe
-              ? <Link href="/my/account" className="border border-gray-400 rounded-lg px-4 py-2 font-medium hover:no-underline">Edit Profile</Link>
-              : <FriendButtons userId={id} {...relation} canMessage={relation.friendship === 'friends'} />}
-          </div>
+          {profileUser.online && <span title="Online" className="absolute bottom-1 right-1 w-[26px] h-[26px] rounded-full bg-sky-500 flex items-center justify-center"><FontAwesomeIcon icon={faUser} className="text-xs" /></span>}
         </div>
+        <div className="min-w-0 pt-[38px] leading-tight">
+          <h1 className="text-[26px] font-extrabold flex items-center gap-2">
+            <span className="truncate">{profileUser.display_name}</span>
+            {profileUser.is_verified && <span className="icon-verified-large shrink-0" title="Verified" />}
+            {profileUser.is_admin && <span title={profileUser.is_owner ? 'Founder' : 'Admin'} className="shrink-0"><FontAwesomeIcon icon={profileUser.is_owner ? faCrown : faShieldHalved} className="text-lg text-gray-200" /></span>}
+          </h1>
+          <div className="text-sm">@{profileUser.username}</div>
+        </div>
+        <div className="md:ml-auto md:pt-[44px]"><ProfileActions userId={id} isMe={isMe} {...relation} canSee={canSee} /></div>
       </div>
 
-      <div className="section mt-4 grid grid-cols-2 text-center font-medium">
-        <Link href={`/users/${id}/profile`} className={`p-2 hover:no-underline ${showCreations ? 'hover-about-boxshadow' : 'about-boxshadow'}`}>
-          About
-        </Link>
-        <Link href={`/users/${id}/profile?tab=creations`} className={`p-2 hover:no-underline ${showCreations ? 'about-boxshadow' : 'hover-about-boxshadow'}`}>
-          Creations
-        </Link>
+      <div className="flex flex-wrap gap-2 mt-4">
+        {chip(`/users/${id}/friends`, `${compact(profileUser.friends)} ${profileUser.friends === 1 ? 'Friend' : 'Friends'}`, true)}
+        {chip(`/users/${id}/friends/followers`, `${compact(profileUser.followers)} ${profileUser.followers === 1 ? 'Follower' : 'Followers'}`)}
+        {chip(`/users/${id}/friends/following`, `${compact(profileUser.following)} Following`)}
+        {canSee && chip(`/users/${id}/inventory`, `${compact(profileUser.rap)} RAP`)}
+      </div>
+      <div className="mt-4 text-sm">
+        <div className="line-clamp-2 whitespace-pre-wrap break-words">{profileUser.bio || 'No bio yet'}</div>
+        <More bio={profileUser.bio} joined={profileUser.created_at} visits={profileUser.place_visits} reportId={isMe ? null : id} />
+      </div>
+
+      <div className="grid grid-cols-2 mt-6 border-b" style={{ borderColor: 'var(--pf-line)' }}>
+        {tab(`/users/${id}/profile`, 'About', !showCreations)}
+        {tab(`/users/${id}/profile?tab=creations`, 'Creations', showCreations)}
       </div>
       {showCreations && (
-        <div className="mt-4">
+        <div className="mt-6">
           <div className="text-xl font-bold mb-2">Experiences</div>
           {creations.experiences.length === 0 && <div className="text-gray-400">No public experiences yet.</div>}
           <div className="flex flex-wrap gap-5">{creations.experiences.map((e) => <ExperienceCard key={e.id} experience={e} />)}</div>
@@ -104,24 +97,12 @@ export default async function UserProfile({ params, searchParams }) {
       )}
       {!showCreations && (
       <>
-      <div className="mt-2">
-        <span className="text-xl font-bold">About</span>
-        <div className="text-gray-300 pb-5 border-b border-neutral-500 whitespace-pre-wrap break-words">
-          {profileUser.bio || 'This user has not written anything yet.'}
-        </div>
-        <div className="flex text-sm pt-2">
-          <ProfilePreviousUsernames usernames={[]} />
-          <Link href={`/report-abuse/?userId=${id}`} className="ml-auto text-red-500 font-medium">
-            Report Abuse
-          </Link>
-        </div>
+      <div className="mt-6">
+        <h2 className="text-xl font-bold mb-3">Currently Wearing</h2>
+        <WornRow items={profileUser.worn} />
       </div>
 
-      <div className="mt-4">
-        <AvatarPreviewer stage={profileUser.theme.stage} skin={profileUser.skin_color} items={profileUser.worn} />
-      </div>
-
-      <div className="mt-4">
+      <div className="mt-8">
         <Container title={`Friends (${profileUser.friends})`} href={`/users/${id}/friends`}>
           <div className="flex shrink-0 overflow-auto">
             {friends.length === 0 && <div className="text-gray-400">No friends yet.</div>}

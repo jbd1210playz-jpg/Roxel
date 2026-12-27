@@ -54,7 +54,7 @@ export default async function AdminPage({ searchParams }) {
           ))}
         </nav>
         <main className="flex-1 min-w-0 overflow-y-auto p-5 md:p-10" style={{ ...backgroundStyle("grid"), backgroundColor: "#0d0e12" }}>
-          <h1 className="text-3xl font-black flex items-center gap-3">{name}<span className="bg-red-500 rounded-full px-3 py-1 text-sm font-bold">{me.is_owner ? "Owner" : "Admin"}</span></h1>
+          <h1 className="text-3xl font-black flex items-center gap-3">{name}<span className="bg-red-500 rounded-full px-3 py-1 text-sm font-bold">{me.is_owner ? "Founder" : "Admin"}</span></h1>
           <div className="bg-[#15161a] border border-[#26282e] rounded-2xl mt-6 max-w-xl overflow-hidden">
             <div className="p-7">
               <div className="text-sm font-bold tracking-widest text-gray-400 uppercase"><FontAwesomeIcon icon={icon} className="mr-3" />{tab === "reports" ? "Open reports" : name}</div>
@@ -65,7 +65,7 @@ export default async function AdminPage({ searchParams }) {
           {!["users", "staff"].includes(tab) && (
             <form action="/admin" className="mt-6 max-w-xl"><input type="hidden" name="tab" value={tab} /><input key={keyword} name="keyword" defaultValue={keyword} placeholder={`Search ${name.toLowerCase()}`} aria-label={`Search ${name}`} className="w-full bg-[#0a0b0e] border border-[#3a3d46] rounded-xl py-2 px-4 placeholder:text-gray-500" /></form>
           )}
-          {tab === "staff" && <p className="text-gray-400 mt-6">{me.is_owner ? "Search for someone above to make them an admin." : "Only the owner can change staff."}</p>}
+          {tab === "staff" && <p className="text-gray-400 mt-6">{me.is_owner ? "Search for someone above to make them an admin." : "Only the founder can change staff."}</p>}
           <div className="mt-6"><AdminTable tab={tab} rows={rows} isOwner={me.is_owner} /></div>
           <div className="flex justify-center gap-6 mt-5 font-medium">
             {page > 1 && <Link href={link(page - 1)}>‹ Previous</Link>}

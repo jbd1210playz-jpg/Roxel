@@ -40,7 +40,7 @@ export default async function RootLayout({ children }) {
         <Header />
         <div className="flex">
           <Sidebar />
-          <div className="overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-42px)] flex-1 min-w-0 pb-[72px] md:pb-0">
+          <div className="roxel-scroller overflow-y-auto flex flex-col overflow-x-hidden h-[calc(100dvh-42px)] flex-1 min-w-0 pb-[72px] md:pb-0">
             <GlobalAlert
               type="info"
               content="This is a test alert!"
