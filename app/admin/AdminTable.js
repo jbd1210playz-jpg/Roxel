@@ -18,7 +18,7 @@ function Toggle({ on, label, disabled, onClick }) {
 const Person = ({ user }) => (
   <div className="flex items-center gap-3">
     <span className="relative w-10 h-10 shrink-0"><span className="block w-10 h-10 rounded-full overflow-hidden bg-[#33363d]"><Avatar view="head" skin={user.skin_color} className="w-full h-full" label="" /></span>{user.online && <span title="Online now" className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-400 border-2 border-[#15161a]" />}</span>
-    <div className="min-w-0"><Link href={`/users/${user.id}/profile`} className="font-bold">{user.display_name}</Link>{user.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}<div className="text-sm text-gray-400">@{user.username}</div></div>
+    <div className="min-w-0"><Link href={`/users/${user.id}/profile`} className="font-bold">{user.display_name}</Link>{user.is_verified && <span className="icon-verified-small ml-1" title="Verified" />}<div className="text-sm text-gray-400">@{user.username}{user.banned && <span className="text-red-400 font-bold ml-2">Suspended</span>}</div></div>
   </div>
 );
 
@@ -38,6 +38,7 @@ function UserRow({ user }) {
         {error && <div role="alert" className="text-red-400 text-sm">{error}</div>}
       </td>
       <td className={cell}><Toggle on={user.is_verified} label={user.is_verified ? "Verified" : "Verify"} disabled={pending} onClick={() => run(() => adminSetFlag({ userId: user.id, field: "verified", on: !user.is_verified }))} /></td>
+      <td className={cell}><Link href={`/admin/accounts/${user.id}`} className={`${button.outline} !py-1 hover:no-underline whitespace-nowrap`}>Open Account</Link></td>
     </tr>
   );
 }
@@ -137,7 +138,7 @@ const CodeRow = ({ row }) => (
 );
 
 export default function AdminTable({ tab, rows, isOwner }) {
-  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified"], staff: ["User", "Role", ""], groups: ["Community", "Owner", "Members", "Verified", ""], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
+  const heads = { users: ["User", "Joined", "Rox", "Give or take Rox", "Verified", ""], staff: ["User", "Role", ""], groups: ["Community", "Owner", "Members", "Verified", ""], items: ["ID", "Item", "Creator", "Price", "Sales", "Limited", "Status"], experiences: ["ID", "Experience", "Creator", "Genre", "Visits", "Status"], reports: ["ID", "Reported", "By", "Subject", "Comment", "Status"], codes: ["Code", "Gives", "Uses Left", "Created"] }[tab];
   const empty = !rows.length && <div className="bg-[#15161a] border border-[#26282e] rounded-2xl p-8 text-center text-gray-300">No results.</div>;
   const show = (row) => {
     if (tab === "users") return <UserRow key={row.id} user={row} />;

@@ -357,18 +357,21 @@ export function buildFigure({ skin = "#e8b48c", items = [], only = null } = {}) 
   head.scale.setScalar(HEAD_SIZE);
   const c = bodyColors(skin), show = (part) => !only || only.includes(part), base = cloth("#50565f"); // grey where nothing is worn, until the parts get their own colors
   const own = (key, dressed) => (dressed || c.each ? skinMat(c[key]) : base);
+  // A part with its own mesh takes the place of the block. Clothes made for the block are left off it.
+  const swapped = {}, shape = (key, on) => { const m = worn[key]?.mesh_id && model(worn[key]); if (!m) return false; on.add(m); swapped[key === "torso" ? "chest" : key] = new THREE.Group(); return true; };
   for (const [n, s] of [["L", 1], ["R", -1]]) {
     const arm = joint(`arm${n}`, chest, s * SHOULDER, BODY[1] - 0.03, 0), leg = joint(`leg${n}`, hips, s * HIP, -0.012, 0);
-    if (show("arms")) wrap(arm, ARM, 0, 1, 0, skinMat(c[`arm${n}`]));
-    if (show("legs")) { wrap(leg, LEG, 0, 1, 0, own(`leg${n}`, worn.pants)); buildShoe(leg); }
+    if (!shape(`arm${n}`, arm) && show("arms")) wrap(arm, ARM, 0, 1, 0, skinMat(c[`arm${n}`]));
+    if (!shape(`leg${n}`, leg) && show("legs")) { wrap(leg, LEG, 0, 1, 0, own(`leg${n}`, worn.pants)); buildShoe(leg); }
   }
-  if (show("body")) wrap(chest, BODY, 0, 1, 0, own("torso", worn.shirt));
-  if (show("head")) add(head, geo("head", () => new THREE.SphereGeometry(BALL, 48, 36)), skinMat(c.head), { p: [0, MID, 0] });
+  if (!shape("torso", chest) && show("body")) wrap(chest, BODY, 0, 1, 0, own("torso", worn.shirt));
+  if (!shape("head", head) && show("head")) add(head, geo("head", () => new THREE.SphereGeometry(BALL, 48, 36)), skinMat(c.head), { p: [0, MID, 0] });
   for (const [name, { joint: on, at }] of Object.entries(ATTACHMENTS)) { const g = new THREE.Group(); g.name = `${name}Attachment`; g.position.set(...at); joints[on].add(g); points[name] = g; }
   const rig = { group, joints, points };
-  if (worn.pants) buildPants(rig, worn.pants);
-  if (worn.shirt) buildShirt(rig, worn.shirt);
-  if (show("face")) { buildFace(head, worn.face?.mesh_id ? null : worn.face); if (worn.face?.mesh_id) uploaded(head, worn.face); }
+  const dressing = { joints: { ...joints, ...swapped } };
+  if (worn.pants) buildPants(dressing, worn.pants);
+  if (worn.shirt) buildShirt(dressing, worn.shirt);
+  if (show("face") && (!swapped.head || worn.face)) { buildFace(head, worn.face?.mesh_id ? null : worn.face); if (worn.face?.mesh_id) uploaded(head, worn.face); }
   const covered = Boolean(worn.hat && !worn.hat.mesh_id && !worn.hat.adjust && COVERS.includes(worn.hat.style));
   for (const [type, build] of Object.entries(BUILDERS)) {
     const item = worn[type], parent = joints[ATTACHMENTS[POINT_OF[type]].joint];

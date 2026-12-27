@@ -19,7 +19,7 @@ export function ItemCard({ item, owned = false }) {
       <Link href={itemHref(item)} className="hover:no-underline block">
         <div className="section rounded-lg aspect-square p-3 relative">
           <ItemArt item={item} className="w-full h-full" />
-          {item.limited && <span className="absolute bottom-0 left-0 rounded-bl-lg bg-[#0fa958] text-white font-black text-sm tracking-wide leading-none py-1 pl-1.5 pr-4 [clip-path:polygon(0_0,calc(100%-11px)_0,100%_100%,0_100%)]">LIMITED</span>}
+          {item.limited && <span className="absolute bottom-0 left-0 rounded-bl-lg bg-[#0fa958] text-white font-black text-sm tracking-wide leading-none py-1 pl-1.5 pr-4 [clip-path:polygon(0_0,calc(100%-11px)_0,100%_100%,0_100%)]">LIMITED{item.mesh_id && <span className="text-[#ffe14d]"> U</span>}</span>}
           {owned && <span className="absolute top-2 left-2 bg-emerald-600 rounded px-2 text-xs font-medium">Owned</span>}
         </div>
         <div className="font-bold mt-2 text-sm leading-tight line-clamp-2">{item.name}</div>

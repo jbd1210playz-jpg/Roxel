@@ -42,8 +42,9 @@ export const getMe = cache(async () => {
   const load = () => db()(`SELECT ${USER_FIELDS}, u.robux, u.email, u.plus_until, u.plus_next,
       COALESCE(u.plus_next <= LEAST(now(), u.plus_until), false) AS plus_due,
       (u.is_owner OR (u.is_admin AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner) AND u.id = (SELECT min(id) FROM users WHERE is_admin))) AS is_owner,
-      (u.last_seen IS NULL OR u.last_seen < now() - interval '3 minutes') AS stale FROM users u WHERE u.id = $1`, [id]);
+      (u.last_seen IS NULL OR u.last_seen < now() - interval '3 minutes') AS stale, COALESCE(u.banned_until > now(), false) AS banned FROM users u WHERE u.id = $1`, [id]);
   let [me] = await load();
+  if (me?.banned) return null; // suspended accounts count as signed out everywhere
   // Weekly Plus Rox is paid the next time its owner is around.
   if (me?.plus_due && await payPlus(id).catch(() => false)) [me] = await load();
   if (me?.stale) await db()`UPDATE users SET last_seen = now() WHERE id = ${me.id}`.catch(() => {});
@@ -108,7 +109,7 @@ export async function searchItems({ keyword, type, creator, min, max, sort, offS
       AND ($5::int IS NULL OR i.price <= $5)
       AND ($6::boolean OR i.on_sale)
       AND ($8::text IS NULL OR i.style = $8)
-      AND (NOT $9::boolean OR i.limited IS NOT NULL)
+      AND (NOT $9::boolean OR i.limited IS NOT NULL) AND i.avatar_key IS NULL
     ORDER BY ${ITEM_SORTS[sort] ?? ITEM_SORTS.relevance}
     LIMIT ${PAGE} OFFSET $7`,
   [like(keyword), type || null, like(creator), min ?? null, max ?? null, Boolean(offSale), (page - 1) * PAGE, style || null, Boolean(limited)]);
@@ -166,6 +167,15 @@ export const getOutfits = (userId) => db()`
       'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust))
     FROM items i JOIN inventory v ON v.item_id = i.id AND v.user_id = o.user_id WHERE i.id = ANY(o.item_ids)), '[]'::json) AS items
   FROM outfits o WHERE o.user_id = ${userId} ORDER BY o.id DESC`;
+
+export const getAvatars = (userId = 0) => db()`
+  SELECT a.id, a.name, a.description, a.price, a.skin_color, a.active, a.item_ids, o.user_id IS NOT NULL AS owned,
+    (SELECT count(*)::int FROM avatar_owners n WHERE n.avatar_id = a.id) AS owners,
+    COALESCE((SELECT json_agg(json_build_object('id', i.id, 'type', i.type, 'style', i.style, 'color', i.color, 'color2', i.color2,
+      'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id)) FROM items i WHERE i.id = ANY(a.item_ids)), '[]'::json) AS items
+  FROM avatars a LEFT JOIN avatar_owners o ON o.avatar_id = a.id AND o.user_id = ${userId}
+  WHERE a.active OR o.user_id IS NOT NULL OR ${userId} = 0 ORDER BY a.active DESC, a.place, a.id`;
+export const getAvatarProblems = async () => (await db()`SELECT value FROM settings WHERE key = 'avatars'`)[0]?.value ?? null;
 
 export const getFavoriteItems = (userId) => db()(`SELECT ${ITEM_FIELDS} FROM item_favorites f
   JOIN items i ON i.id = f.item_id JOIN users c ON c.id = i.creator_id
@@ -331,8 +341,9 @@ export async function getAdminData({ tab, keyword, page }) {
     (SELECT count(*)::int FROM experiences) AS experiences, (SELECT count(*)::int FROM experiences WHERE is_public) AS public,
     (SELECT count(*)::int FROM groups) AS groups, (SELECT count(*)::int FROM groups WHERE is_verified) AS verified_groups,
     (SELECT count(*)::int FROM reports WHERE NOT resolved) AS reports, (SELECT count(*)::int FROM reports) AS all_reports,
+    (SELECT count(*)::int FROM avatars WHERE active) AS avatars, (SELECT count(*)::int FROM avatar_owners) AS avatar_owners,
     (SELECT count(*)::int FROM redeem_codes) AS codes, (SELECT count(*)::int FROM redemptions) AS redeemed`;
-  const people = `SELECT id, username, display_name, skin_color, robux, is_verified, is_admin, is_owner, created_at, last_seen > now() - interval '5 minutes' AS online FROM users`;
+  const people = `SELECT id, username, display_name, skin_color, robux, is_verified, is_admin, is_owner, created_at, COALESCE(banned_until > now(), false) AS banned, last_seen > now() - interval '5 minutes' AS online FROM users`;
   const query = {
     users: `${people} WHERE $1::text IS NULL OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY id`,
     staff: `${people} WHERE (is_admin AND $1::text IS NULL) OR username ILIKE $1 OR display_name ILIKE $1 ORDER BY is_owner DESC, is_admin DESC, id`,
@@ -345,8 +356,27 @@ export async function getAdminData({ tab, keyword, page }) {
       FROM reports r JOIN users a ON a.id = r.reporter_id LEFT JOIN users b ON b.id = r.user_id
       WHERE $1::text IS NULL OR r.comment ILIKE $1 OR b.username ILIKE $1 ORDER BY r.resolved, r.id DESC`,
     banner: "SELECT 1 WHERE $1::text IS NULL AND false",
+    avatars: "SELECT 1 WHERE $1::text IS NULL AND false",
     codes: `SELECT * FROM redeem_codes WHERE $1::text IS NULL OR code ILIKE $1 ORDER BY created_at DESC`,
   }[tab];
   const rows = await db()(`${query} LIMIT 26 OFFSET $2`, [like(keyword), (page - 1) * 25]);
   return { stats, rows: rows.slice(0, 25), hasMore: rows.length > 25 };
+}
+
+// Everything the admin panel shows about one account. Passwords are never read, and private messages aren't included.
+export async function getAccount(id) {
+  const sql = db();
+  const [user] = await sql(`SELECT ${USER_FIELDS}, u.robux, u.email, u.is_owner, u.last_seen, u.plus_until, u.banned_until, u.ban_reason, u.can_chat AS chat_setting,
+      COALESCE(u.banned_until > now(), false) AS banned, COALESCE(u.last_seen > now() - interval '5 minutes', false) AS online,
+      (SELECT count(*)::int FROM friendships WHERE accepted AND u.id IN (requester_id, addressee_id)) AS friends FROM users u WHERE u.id = $1`, [id]);
+  if (!user) return null;
+  const [inventory, transactions, groups, experiences, reports, log] = await Promise.all([
+    sql(`SELECT i.id, i.name, i.type, i.style, i.color, i.color2, i.mesh_id, i.texture_id, i.icon_id, i.limited, v.serial FROM inventory v JOIN items i ON i.id = v.item_id WHERE v.user_id = $1 ORDER BY v.acquired_at DESC, i.id DESC LIMIT 200`, [id]),
+    sql`SELECT t.id, t.kind, t.amount, t.note, t.created_at, i.name AS item_name FROM transactions t LEFT JOIN items i ON i.id = t.item_id WHERE t.user_id = ${id} ORDER BY t.id DESC LIMIT 25`,
+    sql`SELECT g.id, g.name, g.owner_id = ${id} AS owner FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.user_id = ${id} AND NOT m.pending ORDER BY g.name LIMIT 100`,
+    sql`SELECT id, name, is_public, visits FROM experiences WHERE creator_id = ${id} ORDER BY id DESC LIMIT 100`,
+    sql`SELECT r.id, r.subject, r.comment, r.resolved, r.created_at, a.username AS by FROM reports r JOIN users a ON a.id = r.reporter_id WHERE r.user_id = ${id} ORDER BY r.id DESC LIMIT 25`,
+    sql`SELECT l.id, l.what, l.created_at, a.username AS by FROM admin_log l JOIN users a ON a.id = l.admin_id WHERE l.user_id = ${id} ORDER BY l.id DESC LIMIT 50`,
+  ]);
+  return { ...user, inventory, transactions, groups, experiences, reports, log };
 }

@@ -20,6 +20,8 @@ export const SKIN_COLORS = [
 
 // Body colors are kept as one color for everything, or six separated by commas in this order.
 export const BODY_PARTS = { head: "Head", torso: "Torso", armL: "Left Arm", armR: "Right Arm", legL: "Left Leg", legR: "Right Leg" };
+// Body parts with their own shape are items too. They come from avatars/avatars.json and aren't sold on their own.
+export const typeName = (type) => ITEM_TYPES[type]?.one ?? BODY_PARTS[type] ?? "Item";
 export function bodyColors(skin) {
   const list = String(skin || "#e8b48c").split(","), each = list.length === 6;
   return { each, ...Object.fromEntries(Object.keys(BODY_PARTS).map((k, i) => [k, each ? list[i] : list[0]])) };

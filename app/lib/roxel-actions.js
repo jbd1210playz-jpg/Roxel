@@ -158,6 +158,27 @@ export async function wearOutfit(outfitId) { return wearLook(outfitId); }
 const dropLook = action(id, (me, outfitId, sql) => sql`DELETE FROM outfits WHERE id = ${outfitId} AND user_id = ${me.id}`.then(() => ({ ok: true })));
 export async function deleteOutfit(outfitId) { return dropLook(outfitId); }
 
+// Gets a ready-made avatar (paying once) and puts it on. Everything it's made of goes into the inventory.
+const getAvatar = action(z.object({ avatarId: z.string().max(40), price: z.number().int().min(0) }), async (me, { avatarId, price }, sql) => {
+  const [had] = await sql`SELECT 1 FROM avatar_owners WHERE user_id = ${me.id} AND avatar_id = ${avatarId}`;
+  if (!had) {
+    const rows = await sql`WITH wanted AS (SELECT id, name, price FROM avatars WHERE id = ${avatarId} AND active AND price = ${price}
+      ), paid AS (UPDATE users u SET robux = u.robux - wanted.price FROM wanted WHERE u.id = ${me.id} AND u.robux >= wanted.price RETURNING u.id
+      ), owned AS (INSERT INTO avatar_owners (user_id, avatar_id) SELECT paid.id, wanted.id FROM paid, wanted RETURNING avatar_id
+      ), log AS (INSERT INTO transactions (user_id, kind, amount, note) SELECT ${me.id}::int, 'purchase', -wanted.price, 'Avatar: ' || wanted.name FROM wanted, owned WHERE wanted.price > 0)
+      SELECT avatar_id FROM owned`.catch((error) => { if (error.code === "23505") return [{}]; throw error; }); // got it in another tab a moment ago
+    if (!rows.length) return { error: me.robux < price ? "You don't have enough Rox." : "This avatar changed. Refresh the page and try again." };
+  }
+  const [avatar] = await sql`SELECT skin_color, item_ids FROM avatars WHERE id = ${avatarId}`;
+  await sql.transaction([
+    sql`INSERT INTO inventory (user_id, item_id) SELECT ${me.id}::int, id FROM items WHERE id = ANY(${avatar.item_ids}) ON CONFLICT DO NOTHING`,
+    sql`UPDATE users SET skin_color = ${avatar.skin_color} WHERE id = ${me.id}`,
+    sql`DELETE FROM equipped WHERE user_id = ${me.id}`,
+    sql`INSERT INTO equipped (user_id, slot, item_id) SELECT ${me.id}::int, type, id FROM items WHERE id = ANY(${avatar.item_ids}) ON CONFLICT DO NOTHING`,
+  ]);
+});
+export async function wearAvatar(input) { return getAvatar(input); }
+
 // ---- people ----
 const friend = action(z.object({ userId: id, on: z.boolean() }), async (me, { userId, on }, sql) => {
   if (userId === me.id) return { error: "That's you!" };
@@ -585,6 +606,79 @@ const score = action(z.object({ experienceId: id, points: z.number().int().min(0
 export async function saveScore(input) { return score(input); }
 
 // ---- admin ----
+const record = (sql, me, userId, what) => sql`INSERT INTO admin_log (admin_id, user_id, what) VALUES (${me.id}, ${userId}, ${what})`;
+
+// Tools for one account. The founder can use them on anyone; other admins can't change staff accounts but their own.
+const tool = (shape, run) => action(z.object({ userId: id, ...shape }), async (me, input, sql) => {
+  const [user] = await sql`SELECT id, username, is_admin, is_owner FROM users WHERE id = ${input.userId}`;
+  if (!user) return { error: "That account no longer exists." };
+  if (!me.is_owner && user.id !== me.id && (user.is_admin || user.is_owner)) return { error: "Only the founder can change staff accounts." };
+  return run(me, user, input, sql);
+}, { admin: true });
+
+const editAccount = tool({ displayName: z.string().trim().min(3, "Display name needs at least 3 characters.").max(20, "Display name can be up to 20 characters."), username: z.string().trim(), bio: z.string().trim().max(1000, "The bio can be up to 1,000 characters."), chat: z.boolean() },
+  async (me, user, { displayName, username, bio, chat }, sql) => {
+    if (username !== user.username) {
+      if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) return { error: "Usernames are 3 to 20 letters, numbers or underscores." };
+      const [taken] = await sql`SELECT 1 FROM users WHERE lower(username) = lower(${username}) AND id <> ${user.id}`;
+      if (taken) return { error: "That username is taken." };
+    }
+    const [before] = await sql`SELECT display_name, bio, COALESCE(can_chat, true) AS chat FROM users WHERE id = ${user.id}`;
+    await sql`UPDATE users SET display_name = ${displayName}, username = ${username}, bio = ${bio}, can_chat = CASE WHEN ${chat}::boolean = COALESCE(can_chat, true) THEN can_chat ELSE ${chat}::boolean END WHERE id = ${user.id}`;
+    const changes = [before.display_name !== displayName && `Display name: ${before.display_name} to ${displayName}`, user.username !== username && `Username: ${user.username} to ${username}`, before.bio !== bio && "Changed the bio", before.chat !== chat && (chat ? "Turned chat on" : "Turned chat off")].filter(Boolean);
+    if (changes.length) await record(sql, me, user.id, changes.join(". "));
+  });
+export async function adminEditAccount(input) { return editAccount(input); }
+
+const suspend = tool({ days: z.coerce.number().int().min(0).max(36500), reason: z.string().trim().max(200, "Keep the reason under 200 characters.").default("") }, async (me, user, { days, reason }, sql) => {
+  if (user.id === me.id) return { error: "You can't suspend yourself." };
+  if (user.is_owner) return { error: "The founder can't be suspended." };
+  if (user.username === "roxel") return { error: "The official Roxel account can't be suspended." };
+  await sql`UPDATE users SET banned_until = CASE WHEN ${days}::int = 0 THEN NULL ELSE now() + ${days}::int * interval '1 day' END, ban_reason = ${days ? reason : ""} WHERE id = ${user.id}`;
+  if (days) await sql`DELETE FROM presence WHERE user_id = ${user.id}`;
+  await record(sql, me, user.id, days ? `Suspended ${days >= 36500 ? "for good" : `for ${days} day${days === 1 ? "" : "s"}`}${reason ? `: ${reason}` : ""}` : "Lifted the suspension");
+});
+export async function adminSuspend(input) { return suspend(input); }
+
+const accountItem = tool({ item: z.string().trim().min(1, "Enter an item's ID or name.").max(60), give: z.boolean() }, async (me, user, { item, give }, sql) => {
+  const found = await sql`SELECT id, name, limited FROM items WHERE id = ${/^\d{1,9}$/.test(item) ? Number(item) : 0} OR lower(name) = lower(${item}) ORDER BY id LIMIT 2`;
+  if (!found.length) return { error: "No item has that ID or name." };
+  if (found.length > 1) return { error: "More than one item matches. Use the item's ID." };
+  const [it] = found;
+  if (give) {
+    try {
+      const rows = await sql`WITH it AS (SELECT id, limited, minted FROM items WHERE id = ${it.id} AND (limited IS NULL OR minted < limited) FOR UPDATE
+        ), got AS (INSERT INTO inventory (user_id, item_id, serial) SELECT ${user.id}::int, id, CASE WHEN limited IS NOT NULL THEN minted + 1 END FROM it RETURNING item_id, serial)
+        UPDATE items SET minted = COALESCE(got.serial, items.minted) FROM got WHERE items.id = got.item_id RETURNING items.id`;
+      if (!rows.length) return { error: "Every copy of that limited is taken." };
+    } catch (error) { if (error.code === "23505") return { error: "They already own that item." }; throw error; }
+  } else {
+    if (it.limited) return { error: "Limited copies can't be taken away, because each one is numbered and can be traded." };
+    const [, rows] = await sql.transaction([sql`DELETE FROM equipped WHERE user_id = ${user.id} AND item_id = ${it.id}`, sql`DELETE FROM inventory WHERE user_id = ${user.id} AND item_id = ${it.id} RETURNING item_id`]);
+    if (!rows.length) return { error: "They don't own that item." };
+  }
+  await record(sql, me, user.id, `${give ? "Gave" : "Removed"} item: ${it.name}`);
+});
+export async function adminAccountItem(input) { return accountItem(input); }
+
+const givePlus = tool({ days: z.coerce.number().int("Enter whole days.").min(1, "Enter how many days.").max(3650) }, async (me, user, { days }, sql) => {
+  await sql`UPDATE users SET plus_next = CASE WHEN plus_until > now() THEN plus_next ELSE now() + interval '7 days' END, plus_until = GREATEST(COALESCE(plus_until, now()), now()) + ${days}::int * interval '1 day' WHERE id = ${user.id}`;
+  await record(sql, me, user.id, `Gave ${days} days of Roxel Plus`);
+});
+export async function adminGivePlus(input) { return givePlus(input); }
+
+// For someone who is locked out. The founder types the new password; the old one can't be seen by anyone.
+const resetPassword = tool({ password: z.string().min(15, "Use at least 15 characters.").max(72, "Use up to 72 characters.") }, async (me, user, { password: next }, sql) => {
+  if (!me.is_owner) return { error: "Only the founder can set a new password." };
+  if (user.id === me.id) return { error: "Change your own password in Account settings." };
+  const [real] = await sql`SELECT password <> '!' AS ok FROM users WHERE id = ${user.id}`;
+  if (!real.ok) return { error: "Demo accounts can't be signed in to." };
+  await sql`UPDATE users SET password = ${await bcrypt.hash(next, 10)} WHERE id = ${user.id}`;
+  await record(sql, me, user.id, "Set a new password");
+  await sql`INSERT INTO messages (sender_id, recipient_id, body) SELECT id, ${user.id}::int, 'The Roxel team set a new password for your account. Change it in Account settings so only you know it.' FROM users WHERE username = 'roxel'`;
+});
+export async function adminSetPassword(input) { return resetPassword(input); }
+
 const newCode = action(z.object({ code: codeText, amount: z.coerce.number().int().min(1, "Enter an amount.").max(1000000), uses: z.coerce.number().int().min(1, "Enter how many uses.").max(1000000) }),
   async (me, c, sql) => {
     const rows = await sql`INSERT INTO redeem_codes (code, amount, uses_left) VALUES (${c.code}, ${c.amount}, ${c.uses}) ON CONFLICT DO NOTHING RETURNING code`;
@@ -605,16 +699,18 @@ const adjust = action(z.object({ userId: id, amount: z.coerce.number().int("Ente
         WHERE id = ${userId} AND robux::bigint + ${amount}::int BETWEEN 0 AND 2000000000 RETURNING id
       ) INSERT INTO transactions (user_id, kind, amount, note)
       SELECT id, 'adjustment', ${amount}::int, ${`Adjusted by @${me.username}`} FROM changed RETURNING id`;
-    return rows.length ? { ok: true } : { error: "That would take the balance below zero." };
+    if (!rows.length) return { error: "That would take the balance below zero." };
+    await record(sql, me, userId, `${amount > 0 ? "Gave" : "Took"} ${Math.abs(amount)} Rox`);
   }, { admin: true });
 export async function adminAdjustRox(input) { return adjust(input); }
 
 const flag = action(z.object({ userId: id, field: z.enum(["verified", "admin"]), on: z.boolean() }),
   async (me, { userId, field, on }, sql) => {
-    if (field === "verified") { await sql`UPDATE users SET is_verified = ${on} WHERE id = ${userId}`; return { ok: true }; }
+    if (field === "verified") { await sql`UPDATE users SET is_verified = ${on} WHERE id = ${userId}`; await record(sql, me, userId, on ? "Verified the account" : "Removed verified"); return { ok: true }; }
     if (!me.is_owner) return { error: "Only the founder can change staff." };
     if (userId === me.id) return { error: "You can't remove your own admin access." };
     await sql`UPDATE users SET is_admin = ${on} WHERE id = ${userId} AND NOT is_owner`;
+    await record(sql, me, userId, on ? "Made admin" : "Removed admin");
   }, { admin: true });
 export async function adminSetFlag(input) { return flag(input); }
 

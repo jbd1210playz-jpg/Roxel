@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import { authConfig } from "./auth.config";
 import Credentials from "next-auth/providers/credentials";
+import { CredentialsSignin } from "next-auth";
 import { z } from "zod";
 import { neon } from "@neondatabase/serverless";
 import bcrypt from 'bcryptjs';
@@ -48,6 +49,8 @@ async function getUserByUsername (username) {
     }
 }
 
+class Suspended extends CredentialsSignin { code = "suspended"; }
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
     ...authConfig,
     providers: [Credentials({
@@ -63,6 +66,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 if(!user) return null;
                 const passwordMatch = await bcrypt.compare(parsedCredentials.data.password, user.password);
 
+                if(passwordMatch && user.banned_until && new Date(user.banned_until) > new Date()) throw new Suspended();
                 if(passwordMatch) return user;
 
                 console.error("Password does not match");

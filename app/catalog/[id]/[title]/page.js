@@ -4,7 +4,7 @@ import BuyPanel, { ItemPreview } from "./BuyPanel";
 import FavoriteButton from "@/app/_roxel/FavoriteButton";
 import { ItemCard } from "@/app/_roxel/cards";
 import Price from "@/app/_roxel/Rox";
-import { ITEM_TYPES, commas, shortDate } from "@/app/lib/catalog";
+import { ITEM_TYPES, commas, shortDate, typeName } from "@/app/lib/catalog";
 import { getItem, getMe, getOwnedIds, searchItems, toId } from "@/app/lib/data";
 
 export async function generateMetadata({ params }) {
@@ -17,13 +17,13 @@ export default async function ItemPage({ params }) {
   const me = await getMe();
   const item = id && await getItem(id, me?.id);
   if (!item) notFound();
-  const [{ items }, owned] = await Promise.all([searchItems({ type: item.type }), getOwnedIds(me?.id)]);
+  const [{ items }, owned] = await Promise.all([searchItems({ type: ITEM_TYPES[item.type] ? item.type : null }), getOwnedIds(me?.id)]);
   const worn = me?.worn ?? [];
 
   return (
     <div className="max-w-5xl mx-auto px-4 pt-5">
       <div className="text-sm text-gray-400 mb-3">
-        <Link href="/catalog">Marketplace</Link> › <Link href={`/catalog?type=${item.type}`}>{ITEM_TYPES[item.type].label}</Link>
+        <Link href="/catalog">Marketplace</Link> › {ITEM_TYPES[item.type] ? <Link href={`/catalog?type=${item.type}`}>{ITEM_TYPES[item.type].label}</Link> : typeName(item.type)}
       </div>
       <div className="grid md:grid-cols-2 gap-8">
         <ItemPreview item={item} skin={me?.skin_color} worn={worn} />
@@ -38,7 +38,7 @@ export default async function ItemPage({ params }) {
             <BuyPanel item={item} owned={item.owned} equipped={worn.some((w) => w.id === item.id)} balance={me ? me.robux : null} />
           </div>
           <dl className="grid grid-cols-[110px_1fr] gap-y-3 mt-6 text-gray-200">
-            <dt className="text-gray-400 font-medium">Type</dt><dd>{ITEM_TYPES[item.type].one}</dd>
+            <dt className="text-gray-400 font-medium">Type</dt><dd>{typeName(item.type)}</dd>
             {item.limited && <><dt className="text-gray-400 font-medium">Limited</dt><dd>{commas(item.limited - item.minted)} of {commas(item.limited)} copies left. People can trade it.</dd></>}
             <dt className="text-gray-400 font-medium">Sales</dt><dd>{commas(item.sales)}</dd>
             <dt className="text-gray-400 font-medium">Created</dt><dd>{shortDate(item.created_at)}</dd>

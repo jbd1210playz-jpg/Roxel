@@ -2,7 +2,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db } from "@/app/lib/data";
+import { db, toId } from "@/app/lib/data";
 import { itemHref } from "@/app/_roxel/cards";
 
 export const maxDuration = 30;
@@ -15,7 +15,8 @@ const Item = z.object({
   description: z.string().trim().max(1000).default(""),
   price: z.number().int().min(0, "Price can't be negative.").max(1000000, "Price can be up to 1,000,000."),
   type: z.enum(["hat", "hair", "face", "glasses", "back"]),
-  mesh: file, texture: file, icon: file,
+  mesh: file, texture: file, icon: file.nullish(),
+  quantity: z.number().int().min(1, "The quantity has to be at least 1.").max(1000000, "The quantity can be up to 1,000,000.").nullish(), // copies, for a limited
 });
 
 const same = (a, b) => timingSafeEqual(createHash("sha256").update(a).digest(), createHash("sha256").update(b).digest());
@@ -55,23 +56,31 @@ export async function POST(request) {
   if (!parsed.success) return reply(400, { error: parsed.error.issues[0].message });
   const item = parsed.data;
   try {
-    const files = await Promise.all(["mesh", "texture", "icon"].map((kind) => download(kind, item[kind])));
+    const files = await Promise.all(["mesh", "texture", ...(item.icon ? ["icon"] : [])].map((kind) => download(kind, item[kind])));
     const sql = db();
     const ids = [];
     for (const f of files) ids.push((await sql`INSERT INTO assets (mime, data) VALUES (${f.mime}, ${f.data}) RETURNING id`)[0].id);
     const [made] = await sql`
       WITH made AS (
-        INSERT INTO items (name, description, type, style, color, color2, price, creator_id, mesh_id, texture_id, icon_id)
-        SELECT ${item.name}, ${item.description}, ${item.type}, 'custom', '#b8bdc6', '#b8bdc6', ${item.price}::int, u.id, ${ids[0]}::uuid, ${ids[1]}::uuid, ${ids[2]}::uuid
-        FROM users u WHERE u.username = 'roxel' RETURNING id, name, creator_id
-      ), kept AS (INSERT INTO inventory (user_id, item_id) SELECT creator_id, id FROM made)
+        INSERT INTO items (name, description, type, style, color, color2, price, creator_id, mesh_id, texture_id, icon_id, limited)
+        SELECT ${item.name}, ${item.description}, ${item.type}, 'custom', '#b8bdc6', '#b8bdc6', ${item.price}::int, u.id, ${ids[0]}::uuid, ${ids[1]}::uuid, ${ids[2] ?? null}::uuid, ${item.quantity ?? null}::int
+        FROM users u WHERE u.username = 'roxel' RETURNING id, name, creator_id, limited
+      ), kept AS (INSERT INTO inventory (user_id, item_id) SELECT creator_id, id FROM made WHERE limited IS NULL)
       SELECT id, name FROM made`;
     if (!made) return reply(500, { error: "The official roxel account is missing. Run npm run db:setup." });
-    revalidatePath("/catalog");
-    return reply(201, { id: made.id, name: made.name, url: new URL(itemHref(made), request.url).href, icon: new URL(`/api/assets/${ids[2]}`, request.url).href });
+    revalidatePath("/catalog"); revalidatePath("/drops");
+    return reply(201, { id: made.id, name: made.name, url: new URL(itemHref(made), request.url).href, icon: ids[2] ? new URL(`/api/assets/${ids[2]}`, request.url).href : null, creator: "Roxel", quantity: item.quantity ?? null });
   } catch (error) {
     if (error instanceof BadFile) return reply(400, { error: error.message });
     console.error("Item upload failed:", error.message);
     return reply(500, { error: "The website couldn't save the item. Try again." });
   }
+}
+
+// Anyone can ask how many copies of a limited are left: /api/items?id=12
+export async function GET(request) {
+  const id = toId(new URL(request.url).searchParams.get("id"));
+  const [item] = id ? await db()`SELECT id, name, price, on_sale, limited, minted FROM items WHERE id = ${id}` : [];
+  if (!item) return reply(404, { error: "That item doesn't exist." });
+  return reply(200, { id: item.id, name: item.name, price: item.price, onSale: item.on_sale && (!item.limited || item.minted < item.limited), quantity: item.limited, left: item.limited ? item.limited - item.minted : null });
 }

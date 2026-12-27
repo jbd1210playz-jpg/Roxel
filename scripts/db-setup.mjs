@@ -181,7 +181,7 @@ const schema = [
   `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
   // Glasses used to be a kind of face.
   `ALTER TABLE items DROP CONSTRAINT IF EXISTS items_type_check`,
-  `ALTER TABLE items ADD CONSTRAINT items_type_check CHECK (type IN ('hat','hair','face','glasses','shirt','pants','back'))`,
+  `ALTER TABLE items ADD CONSTRAINT items_type_check CHECK (type IN ('hat','hair','face','glasses','shirt','pants','back','head','torso','armL','armR','legL','legR'))`,
   `UPDATE items SET type = 'glasses' WHERE type = 'face' AND style = 'shades'`,
   `UPDATE equipped e SET slot = 'glasses' FROM items i WHERE i.id = e.item_id AND i.type = 'glasses' AND e.slot = 'face'`,
 
@@ -357,6 +357,41 @@ const schema = [
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (code, user_id)
   )`,
+
+
+  // Ready-made avatars, copied in from avatars/avatars.json.
+  `ALTER TABLE assets ADD COLUMN IF NOT EXISTS hash text`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS assets_hash_idx ON assets (hash)`,
+  `ALTER TABLE items ADD COLUMN IF NOT EXISTS avatar_key text`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS items_avatar_key_idx ON items (avatar_key)`,
+  `CREATE TABLE IF NOT EXISTS avatars (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    description text NOT NULL DEFAULT '',
+    price integer NOT NULL DEFAULT 0 CHECK (price >= 0),
+    skin_color text NOT NULL,
+    item_ids integer[] NOT NULL DEFAULT '{}',
+    place integer NOT NULL DEFAULT 0,
+    active boolean NOT NULL DEFAULT true
+  )`,
+  `CREATE TABLE IF NOT EXISTS avatar_owners (
+    user_id integer NOT NULL REFERENCES users(id),
+    avatar_id text NOT NULL REFERENCES avatars(id),
+    acquired_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id, avatar_id)
+  )`,
+
+  // Account tools for admins, and a record of who used them.
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS banned_until timestamptz`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS ban_reason text NOT NULL DEFAULT ''`,
+  `CREATE TABLE IF NOT EXISTS admin_log (
+    id serial PRIMARY KEY,
+    admin_id integer NOT NULL REFERENCES users(id),
+    user_id integer NOT NULL REFERENCES users(id),
+    what text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`,
+  `CREATE INDEX IF NOT EXISTS admin_log_user_idx ON admin_log (user_id, id DESC)`,
 ];
 
 for (const statement of schema) await sql(statement);
@@ -512,5 +547,15 @@ await sql`
   INSERT INTO follows (follower_id, followed_id)
   VALUES (${nova}, ${roxel}), (${kit}, ${roxel}), (${juno}, ${roxel}), (${kit}, ${nova})
   ON CONFLICT DO NOTHING`;
+
+// A problem here never stops the site from building. Admin > Avatars shows what went wrong.
+try {
+  const { syncAvatars } = await import("./avatars.mjs");
+  const { count, problems } = await syncAvatars(sql, roxel, { retire: process.env.VERCEL_ENV !== "preview" });
+  console.log(`${count} avatars loaded.`);
+  for (const p of problems) console.warn(`Avatar skipped: ${p.avatar}: ${p.problem}`);
+} catch (error) {
+  console.warn("Warning: the avatars couldn't be loaded.", error.message);
+}
 
 console.log("Database ready.");

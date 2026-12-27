@@ -1,4 +1,4 @@
-// Uploaded meshes (.obj or .glb) for hats, hair, faces and back items.
+// Uploaded meshes (.obj or .glb) for accessories, and for body parts from avatars/avatars.json.
 import * as THREE from "three";
 
 const ready = new Map(), loading = new Map();
@@ -12,6 +12,10 @@ const FIT = {
   glasses: [0.24, 0.1, (b, g) => { g.position.y += 0.033 - (b.min.y + b.max.y) / 2; g.position.z += 0.128 - b.max.z; }],
   back: [0.75, 0.8, (b, g) => { g.position.y += 0.32 - (b.min.y + b.max.y) / 2; g.position.z += -0.125 - b.max.z; }],
 };
+// Body parts are made as tall as the part they replace and line up with its joint: [tallest width, height, bottom].
+const PART_FIT = { head: [0.27, 0.232, -0.093], torso: [0.52, 0.54, 0], arm: [0.2, 0.52, -0.49], leg: [0.24, 0.76, -0.76] };
+const partFit = (type) => PART_FIT[type.replace(/[LR]$/, "")];
+const fits = (type) => Boolean(FIT[type] || partFit(type));
 
 async function load(item) {
   const file = await fetch(`/api/assets/${item.mesh_id}`);
@@ -41,6 +45,12 @@ async function load(item) {
   });
   const box = new THREE.Box3().setFromObject(holder), size = box.getSize(new THREE.Vector3());
   if (!Number.isFinite(size.x) || size.length() === 0) throw new Error("empty mesh");
+  const part = partFit(item.type);
+  if (part) { // full height always, so it meets the parts next to it; only squeezed if it's very wide
+    const [wide, high, bottom] = part, mid = box.getCenter(new THREE.Vector3()), up = high / size.y, across = Math.min(up, wide / Math.max(size.x, size.z));
+    const inner = new THREE.Group(); inner.add(root); root.position.sub(mid); inner.scale.set(across, up, across); inner.position.y = bottom + high / 2; holder.add(inner);
+    return holder;
+  }
   const [wide, high, place] = FIT[item.type];
   root.scale.multiplyScalar(Math.min(wide / Math.max(size.x, size.z), high / size.y));
   box.setFromObject(holder);
@@ -51,7 +61,7 @@ async function load(item) {
 }
 
 export async function loadModels(items) {
-  await Promise.all(items.filter((i) => i.mesh_id && FIT[i.type] && !ready.has(keyOf(i))).map((i) => {
+  await Promise.all(items.filter((i) => i.mesh_id && fits(i.type) && !ready.has(keyOf(i))).map((i) => {
     const key = keyOf(i);
     if (!loading.has(key)) loading.set(key, load(i).then((m) => ready.set(key, m)).catch((error) => { console.warn("Could not load item model:", error.message); }).finally(() => loading.delete(key)));
     return loading.get(key);

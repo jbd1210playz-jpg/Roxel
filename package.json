@@ -9,6 +9,7 @@
     "lint": "next lint",
     "vercel-build": "node scripts/db-setup.mjs --optional && next build",
     "db:setup": "node scripts/db-setup.mjs",
+    "avatars:check": "node scripts/avatars.mjs",
     "db:admin": "node scripts/make-admin.mjs"
   },
   "dependencies": {

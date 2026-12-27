@@ -6,27 +6,30 @@ import Avatar3D from "@/app/_roxel/Avatar3D";
 import { backgroundStyle } from "@/app/lib/themes";
 import Avatar, { ItemArt } from "@/app/_roxel/Avatar";
 import { itemHref } from "@/app/_roxel/cards";
+import Price from "@/app/_roxel/Rox";
 import { ErrorText, Modal, button, input, useAction } from "@/app/_roxel/ui";
 import { BODY_PARTS, ITEM_TYPES, SKIN_COLORS, adjustable, bodyColors } from "@/app/lib/catalog";
-import { deleteOutfit, saveOutfit, setEquipped, setSkinColor, wearOutfit } from "@/app/lib/roxel-actions";
+import { deleteOutfit, saveOutfit, setEquipped, setSkinColor, wearAvatar, wearOutfit } from "@/app/lib/roxel-actions";
 
 // Tab -> the sub-tabs shown under it. "skin" and "outfits" aren't item types.
 const TABS = {
-  Recent: ["all"], Characters: ["outfits"], Clothing: ["shirt", "pants"],
-  Accessories: ["hat", "glasses", "back"], "Head & Body": ["hair", "face", "skin"],
+  Recent: ["all"], Characters: ["ready", "outfits"], Clothing: ["shirt", "pants"],
+  Accessories: ["hat", "glasses", "back"], "Head & Body": ["hair", "face", "skin", "parts"],
 };
-const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Body Colors" };
+const SUB = { ...Object.fromEntries(Object.entries(ITEM_TYPES).map(([k, t]) => [k, t.label])), skin: "Body Colors", parts: "Body Parts", ready: "All Avatars", outfits: "My Outfits" };
 
-export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) {
+export default function AvatarEditor({ skin, worn, inventory, outfits, avatars, rox, stage }) {
   const [tab, setTab] = useState("Recent");
   const [sub, setSub] = useState("all");
   const [naming, setNaming] = useState(false);
   const { run, pending, error, setError } = useAction();
   const [part, setPart] = useState("all"), colors = bodyColors(skin), painted = part === "all" ? (colors.each ? null : colors.head) : colors[part];
   const wait = useRef(0);
-  const paint = (color) => run(() => setSkinColor(part === "all" ? color : Object.keys(BODY_PARTS).map((k) => (k === part ? color : colors[k])).join(",")));
   const wornIds = new Set(worn.map((w) => w.id));
-  const shown = sub === "all" ? inventory.slice(0, 24) : inventory.filter((i) => i.type === sub);
+  const paint = (color) => run(() => setSkinColor(part === "all" ? color : Object.keys(BODY_PARTS).map((k) => (k === part ? color : colors[k])).join(",")));
+  const shown = sub === "all" ? inventory.slice(0, 24) : inventory.filter((i) => (sub === "parts" ? BODY_PARTS[i.type] : i.type === sub));
+  const [buying, setBuying] = useState(null), wear = (a) => run(() => wearAvatar({ avatarId: a.id, price: a.price }), () => setBuying(null));
+  const wearing = (a) => a.items.length === worn.length && a.skin_color === skin && a.items.every((i) => wornIds.has(i.id));
   const open = (name) => { setTab(name); setSub(TABS[name][0]); };
 
   return (
@@ -67,7 +70,7 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) 
               {TABS[tab].map((key) => <button key={key} type="button" className={sub === key ? button.chipOn : button.chip} onClick={() => setSub(key)}>{SUB[key]}</button>)}
             </div>
           )}
-          <ErrorText>{!naming && error}</ErrorText>
+          <ErrorText>{!naming && !buying && error}</ErrorText>
 
           <div className="mt-4">
             {sub === "skin" && (
@@ -83,6 +86,23 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) 
                   <label className="w-14 h-14 rounded-full border-4 border-dashed border-gray-500 flex items-center justify-center text-xl cursor-pointer" title="Any color">+<input type="color" aria-label="Any color" className="sr-only" key={`${part}${painted}`} defaultValue={painted ?? "#e8b48c"} onChange={(e) => { const color = e.target.value; clearTimeout(wait.current); wait.current = setTimeout(() => paint(color), 500); }} /></label>
                 </div>
               </>
+            )}
+
+            {sub === "ready" && (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {avatars.length === 0 && <div className="text-gray-400 col-span-full">No avatars yet.</div>}
+                {avatars.map((a) => (
+                  <div key={a.id}>
+                    <button type="button" disabled={pending} title={a.description} aria-pressed={wearing(a)} aria-label={`${a.owned || !a.price ? "Wear" : "Get"} ${a.name}`} onClick={() => (a.owned || !a.price ? wear(a) : setBuying(a))}
+                      className={`section rounded-lg w-full aspect-square p-3 relative border-2 hover:brightness-125 ${wearing(a) ? "border-emerald-500" : "border-transparent"}`}>
+                      <Avatar skin={a.skin_color} items={a.items} className="w-full h-full" label={a.name} />
+                      {wearing(a) && <span className="absolute top-1 right-1 bg-emerald-600 rounded-full w-5 h-5 text-xs leading-5">✓</span>}
+                    </button>
+                    <div className="text-sm font-bold truncate mt-1">{a.name}</div>
+                    <div className="text-sm text-gray-300">{a.owned ? "Owned" : <Price price={a.price} />}</div>
+                  </div>
+                ))}
+              </div>
             )}
 
             {sub === "outfits" && (
@@ -105,12 +125,12 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) 
               </>
             )}
 
-            {!["skin", "outfits"].includes(sub) && (
+            {!["skin", "outfits", "ready"].includes(sub) && (
               <>
                 {shown.length === 0 && (
                   <div className="section rounded-lg p-8 text-center text-gray-300">
                     You don&apos;t own any {sub === "all" ? "items" : SUB[sub].toLowerCase()} yet.{" "}
-                    <Link href={sub === "all" ? "/catalog" : `/catalog?type=${sub}`} className="text-white font-medium underline">Shop now</Link>
+                    <Link href={ITEM_TYPES[sub] ? `/catalog?type=${sub}` : "/catalog"} className={`text-white font-medium underline ${sub === "parts" ? "hidden" : ""}`}>Shop now</Link>{sub === "parts" && "Get an avatar that has them under Characters."}
                   </div>
                 )}
                 <div className="grid grid-cols-3 md:grid-cols-5 gap-4">
@@ -134,6 +154,13 @@ export default function AvatarEditor({ skin, worn, inventory, outfits, stage }) 
           </div>
         </div>
       </div>
+      {buying && (
+        <Modal title={`Get ${buying.name}`} onClose={() => { setBuying(null); setError(null); }}>
+          <div className="flex gap-4 items-center"><Avatar skin={buying.skin_color} items={buying.items} className="w-28 h-28 shrink-0" label={buying.name} /><div><p>Get the {buying.name} avatar for <Price price={buying.price} />?</p>{buying.description && <p className="text-sm text-gray-400 mt-1">{buying.description}</p>}</div></div>
+          <ErrorText>{error ?? (rox < buying.price ? "You don't have enough Rox." : null)}</ErrorText>
+          <button type="button" disabled={pending || rox < buying.price} className={`${button.primary} mt-4 w-full disabled:opacity-50`} onClick={() => wear(buying)}>Buy and Wear</button>
+        </Modal>
+      )}
       {naming && (
         <Modal title="Save Character" onClose={() => { setNaming(false); setError(null); }}>
           <form onSubmit={(e) => { e.preventDefault(); const name = e.currentTarget.outfit.value; run(() => saveOutfit(name), () => setNaming(false)); }}>
