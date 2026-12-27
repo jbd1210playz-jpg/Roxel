@@ -2,33 +2,48 @@ import "server-only";
 import { cache } from "react";
 import { neon } from "@neondatabase/serverless";
 import { auth } from "@/auth";
+import { PLUS } from "./catalog";
 
 export const db = () => neon(process.env.DATABASE_URL);
 
-const PAGE = 24;
+const PAGE = 40;
 const like = (text) => (text ? `%${text.replace(/[\\%_]/g, "\\$&")}%` : null);
 // Route params arrive as text; anything that isn't a sane id is "not found".
 export const toId = (value) => (/^[1-9]\d{0,8}$/.test(String(value)) ? Number(value) : null);
 
-const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color, u.theme,
+const USER_FIELDS = `u.id, u.username, u.display_name, u.is_verified, u.is_admin, u.bio, u.skin_color, u.theme, COALESCE(u.plus_until > now(), false) AS plus,
   u.inventory_privacy, u.friend_privacy, u.created_at,
   COALESCE((SELECT json_agg(json_build_object('id', i.id, 'name', i.name, 'type', i.type, 'style', i.style,
     'color', i.color, 'color2', i.color2, 'mesh_id', i.mesh_id, 'texture_id', i.texture_id, 'icon_id', i.icon_id, 'adjust', v.adjust,
     'price', i.price, 'on_sale', i.on_sale, 'limited', i.limited) ORDER BY i.type)
     FROM equipped q JOIN items i ON i.id = q.item_id JOIN inventory v ON v.user_id = q.user_id AND v.item_id = q.item_id WHERE q.user_id = u.id), '[]'::json) AS worn`;
-const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.is_verified AS creator_verified`;
+const ITEM_FIELDS = `i.*, c.display_name AS creator_name, c.username AS creator_username, c.is_verified AS creator_verified`;
 const EXPERIENCE_FIELDS = `e.*, c.display_name AS creator_name, c.is_verified AS creator_verified,
   (SELECT count(*)::int FROM experience_favorites f WHERE f.experience_id = e.id) AS favorites,
   EXISTS (SELECT 1 FROM places p WHERE p.experience_id = e.id) AS built`;
+
+export async function payPlus(id) {
+  const rows = await db()`WITH due AS (
+      SELECT id, floor(extract(epoch FROM LEAST(now(), plus_until) - plus_next) / 604800)::int + 1 AS weeks
+      FROM users WHERE id = ${id} AND plus_next <= LEAST(now(), plus_until) FOR UPDATE
+    ), paid AS (
+      UPDATE users u SET robux = u.robux + ${PLUS.weekly}::int * due.weeks, plus_next = u.plus_next + due.weeks * interval '7 days' FROM due WHERE u.id = due.id
+    ) INSERT INTO transactions (user_id, kind, amount, note) SELECT id, 'reward', ${PLUS.weekly}::int * weeks, 'Roxel Plus weekly Rox' FROM due RETURNING id`;
+  return rows.length > 0;
+}
 
 // The signed-in user, read fresh from the database on each request.
 export const getMe = cache(async () => {
   const session = await auth();
   const id = session?.userData?.id;
   if (!id) return null;
-  const [me] = await db()(`SELECT ${USER_FIELDS}, u.robux, u.email,
+  const load = () => db()(`SELECT ${USER_FIELDS}, u.robux, u.email, u.plus_until, u.plus_next,
+      COALESCE(u.plus_next <= LEAST(now(), u.plus_until), false) AS plus_due,
       (u.is_owner OR (u.is_admin AND NOT EXISTS (SELECT 1 FROM users WHERE is_owner) AND u.id = (SELECT min(id) FROM users WHERE is_admin))) AS is_owner,
       (u.last_seen IS NULL OR u.last_seen < now() - interval '3 minutes') AS stale FROM users u WHERE u.id = $1`, [id]);
+  let [me] = await load();
+  // Weekly Plus Rox is paid the next time its owner is around.
+  if (me?.plus_due && await payPlus(id).catch(() => false)) [me] = await load();
   if (me?.stale) await db()`UPDATE users SET last_seen = now() WHERE id = ${me.id}`.catch(() => {});
   return me ?? null;
 });
@@ -80,7 +95,7 @@ const ITEM_SORTS = {
   "price-low": "i.price, i.id", "price-high": "i.price DESC, i.id",
 };
 
-export async function searchItems({ keyword, type, creator, min, max, sort, offSale, page = 1 }) {
+export async function searchItems({ keyword, type, creator, min, max, sort, offSale, style, limited, page = 1 }) {
   const rows = await db()(`SELECT ${ITEM_FIELDS}, count(*) OVER ()::int AS total,
       (SELECT count(*)::int FROM item_favorites f WHERE f.item_id = i.id) AS favorites
     FROM items i JOIN users c ON c.id = i.creator_id
@@ -90,9 +105,11 @@ export async function searchItems({ keyword, type, creator, min, max, sort, offS
       AND ($4::int IS NULL OR i.price >= $4)
       AND ($5::int IS NULL OR i.price <= $5)
       AND ($6::boolean OR i.on_sale)
+      AND ($8::text IS NULL OR i.style = $8)
+      AND (NOT $9::boolean OR i.limited IS NOT NULL)
     ORDER BY ${ITEM_SORTS[sort] ?? ITEM_SORTS.relevance}
     LIMIT ${PAGE} OFFSET $7`,
-  [like(keyword), type || null, like(creator), min ?? null, max ?? null, Boolean(offSale), (page - 1) * PAGE]);
+  [like(keyword), type || null, like(creator), min ?? null, max ?? null, Boolean(offSale), (page - 1) * PAGE, style || null, Boolean(limited)]);
   return { items: rows, total: rows[0]?.total ?? 0, pages: Math.ceil((rows[0]?.total ?? 0) / PAGE) };
 }
 
@@ -200,6 +217,24 @@ export const getTransactions = (userId) => db()`
   FROM transactions t LEFT JOIN items i ON i.id = t.item_id
   WHERE t.user_id = ${userId} AND t.created_at > now() - interval '1 year'
   ORDER BY t.id DESC LIMIT 500`;
+
+// Money in and out by kind for each date range, so totals stay right however long the history is.
+export const getTransactionTotals = (userId) => db()`
+  SELECT kind, amount > 0 AS incoming, sum(amount)::bigint::float8 AS "365",
+    COALESCE(sum(amount) FILTER (WHERE created_at > now() - interval '30 days'), 0)::float8 AS "30",
+    COALESCE(sum(amount) FILTER (WHERE created_at > now() - interval '7 days'), 0)::float8 AS "7",
+    COALESCE(sum(amount) FILTER (WHERE created_at > now() - interval '1 day'), 0)::float8 AS "1"
+  FROM transactions WHERE user_id = ${userId} AND amount <> 0 AND created_at > now() - interval '1 year' GROUP BY kind, amount > 0`;
+
+// day is the one to claim today, or the one just claimed. Days are UTC.
+export async function getRoxPage(userId) {
+  const [row] = await db()`SELECT today = daily_on AS claimed,
+      CASE WHEN daily_on = today THEN daily_day WHEN daily_on = today - 1 AND daily_day < 7 THEN daily_day + 1 ELSE 1 END AS day,
+      (SELECT count(*)::int FROM users f WHERE f.invited_by = u.id) AS invited,
+      (SELECT COALESCE(sum(amount), 0)::int FROM transactions WHERE user_id = u.id AND note = 'Invited a friend') AS earned
+    FROM users u, (SELECT (now() AT TIME ZONE 'utc')::date AS today) d WHERE u.id = ${userId}`;
+  return { ...row, claimed: Boolean(row.claimed) };
+}
 
 export const getMessages = (userId, box) => db()(`SELECT m.*, u.display_name, u.username, u.id AS person_id
   FROM messages m JOIN users u ON u.id = ${box === "sent" ? "m.recipient_id" : "m.sender_id"}

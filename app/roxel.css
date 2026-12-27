@@ -28,5 +28,6 @@
 }
 
 /* Profiles take their panels from the color their owner picked. */
-[data-profile] .section, [data-profile] .bg-neutral-700 { background-color: var(--pf-panel); }
-[data-profile] .bg-neutral-900 { background-color: var(--pf-strong); }
+[data-tint] .roxel-scroller { background: var(--app-page); }
+[data-tint] .section, [data-tint] .roxel-scroller .bg-neutral-800, [data-profile] .section, [data-profile] .bg-neutral-700 { background-color: var(--pf-panel); }
+[data-tint] .roxel-scroller .bg-neutral-900, [data-profile] .bg-neutral-900 { background-color: var(--pf-strong); }

@@ -1,11 +1,13 @@
 import { neon } from "@neondatabase/serverless";
 import { hash } from "bcryptjs";
 import { z } from "zod";
+import { INVITE } from "@/app/lib/catalog";
 
 const Signup = z.object({
     username: z.string().regex(/^[A-Za-z0-9_]{3,20}$/, "Usernames are 3 to 20 letters, numbers or underscores."),
     birthday: z.string().date("Pick your birthday."),
     look: z.enum(["", "a", "b"]).default(""),
+    invite: z.string().max(20).nullish(),
     password: z.string().min(15, "Password needs at least 15 characters.").max(72, "Password can be up to 72 characters."),
 });
 
@@ -16,7 +18,7 @@ export async function POST(request) {
         if (!parsed.success) {
             return new Response(JSON.stringify({ error: parsed.error.issues[0].message }), { status: 400 });
         }
-        const { username, password, birthday, look } = parsed.data;
+        const { username, password, birthday, look, invite } = parsed.data;
         // The birthday itself is never stored. Under-13s start with friend requests and their inventory closed.
         const age = (Date.now() - new Date(birthday)) / 31557600000;
         if (age < 0 || age > 120) {
@@ -33,6 +35,18 @@ export async function POST(request) {
 
         const genEmail = `${username}@users.roxel.local`;
         const resp = await sql`INSERT INTO users (username, password, email, display_name, friend_privacy, inventory_privacy) VALUES (${username}, ${hashedPassword}, ${genEmail}, ${username}, ${who}, ${who}) RETURNING id, username`;
+
+        // Invite links pay both people. One person can earn from up to 50 invites.
+        if (invite) {
+            await sql`WITH host AS (
+                SELECT id, (SELECT count(*) FROM users f WHERE f.invited_by = h.id) < ${INVITE.max}::int AS pays FROM users h WHERE lower(username) = lower(${invite}) AND password <> '!'
+              ), friend AS (UPDATE users u SET invited_by = host.id, robux = u.robux + ${INVITE.friend}::int FROM host WHERE u.id = ${resp[0].id}
+              ), reward AS (UPDATE users u SET robux = u.robux + ${INVITE.you}::int FROM host WHERE u.id = host.id AND host.pays)
+              INSERT INTO transactions (user_id, kind, amount, note)
+              SELECT ${resp[0].id}::int, 'reward', ${INVITE.friend}::int, 'Joined with an invite' FROM host
+              UNION ALL SELECT id, 'reward', ${INVITE.you}::int, 'Invited a friend' FROM host WHERE pays`
+              .catch((error) => console.error("Invite reward failed:", error.message));
+        }
 
         // Free starter clothes. The gender choice only picks between two looks and isn't stored.
         const starter = ['Plain Tee', 'Blue Jeans', 'Friendly Smile', look === 'b' ? 'Everyday Cap' : 'Neat Bob'];

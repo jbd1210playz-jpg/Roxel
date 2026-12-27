@@ -9,7 +9,7 @@ import "./roxel.css";
 import Header from "./Header/Header";
 import Sidebar from "./_sidebar/Sidebar";
 import { getMe } from "./lib/data";
-import { accentStyle, backgroundStyle } from "./lib/themes";
+import { accentStyle, backgroundStyle, profilePalette } from "./lib/themes";
 
 import { config } from '@fortawesome/fontawesome-svg-core'
 import '@fortawesome/fontawesome-svg-core/styles.css'
@@ -28,13 +28,16 @@ export const metadata = {
 
 
 export default async function RootLayout({ children }) {
-  const theme = (await getMe().catch(() => null))?.theme ?? {};
+  const me = await getMe().catch(() => null);
+  const theme = me?.theme ?? {};
+  const tint = profilePalette(me?.plus ? theme.profile : "");
   return (
     <html lang="en">
       <body
         className={`antialiased`}
-        style={{ ...backgroundStyle(theme.site, { dim: true }), backgroundAttachment: theme.site ? "fixed" : undefined, ...accentStyle(theme.accent) }}
+        style={{ ...tint.vars, "--app-page": tint.page || "#232527", ...backgroundStyle(theme.site, { dim: true }), backgroundAttachment: theme.site ? "fixed" : undefined, ...accentStyle(theme.accent) }}
         data-themed={theme.site ? "" : undefined}
+        data-tint={tint.page && !theme.site ? "" : undefined}
         data-accent={theme.accent ? "" : undefined}
       >
         <Header />

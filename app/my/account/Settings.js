@@ -33,7 +33,7 @@ function Appearance({ me }) {
   const { run, pending, error } = useAction();
   const [look, setLook] = useState({ site: "", banner: "", stage: "", accent: "", profile: "", ...me.theme });
   const [saved, setSaved] = useState(false);
-  const tint = profilePalette(look.profile);
+  const tint = profilePalette(me.plus ? look.profile : "");
   const set = (key) => (value) => { setSaved(false); setLook({ ...look, [key]: value }); };
   return (
     <div>
@@ -45,7 +45,9 @@ function Appearance({ me }) {
           <span className="bg-emerald-600 rounded-lg px-3 py-1 text-sm font-medium">Button</span>
         </div>
       </div>
-      <AccentPicker label="Profile color (everyone sees this)" start="#7a1f1f" value={look.profile} onChange={set("profile")} />
+      {me.plus
+        ? <AccentPicker label="Your color (your profile, and Roxel when you're signed in)" start="#7a1f1f" value={look.profile} onChange={set("profile")} />
+        : <p className="text-sm text-gray-300 mb-5"><a href="/upgrades/robux#plus" className="underline">Get Roxel Plus</a> to pick a color for your profile and the app.</p>}
       <BackgroundPicker label="Site background (only you see this)" value={look.site} onChange={set("site")} />
       <BackgroundPicker label="Profile banner (everyone sees this)" value={look.banner} onChange={set("banner")} />
       <BackgroundPicker label="Behind your avatar in the editor" value={look.stage} onChange={set("stage")} />

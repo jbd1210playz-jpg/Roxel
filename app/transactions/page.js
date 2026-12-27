@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import TransactionsView from "./TransactionsView";
-import { getMe, getTransactions } from "../lib/data";
+import { getMe, getTransactions, getTransactionTotals } from "../lib/data";
 
 export const metadata = {
   title: "My Transactions",
@@ -9,5 +9,6 @@ export const metadata = {
 export default async function TransactionsPage() {
   const me = await getMe();
   if (!me) redirect("/login");
-  return <TransactionsView username={me.display_name} balance={me.robux} transactions={await getTransactions(me.id)} now={Date.now()} />;
+  const [transactions, totals] = await Promise.all([getTransactions(me.id), getTransactionTotals(me.id)]);
+  return <TransactionsView username={me.display_name} balance={me.robux} transactions={transactions} totals={totals} now={Date.now()} />;
 }

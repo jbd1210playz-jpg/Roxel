@@ -35,7 +35,7 @@ export default function SignupPage() {
                 headers: {
                     "Content-Type": "application/json",
                 },
-                body: JSON.stringify({ ...account, birthday: `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}` }),
+                body: JSON.stringify({ ...account, invite: new URLSearchParams(window.location.search).get("invite")?.slice(0, 20), birthday: `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}` }),
             });
 
             if (!response.ok) {

@@ -8,9 +8,6 @@ import { compact, slugify } from "../lib/catalog";
 export const itemHref = (item) => `/catalog/${item.id}/${slugify(item.name)}`;
 export const experienceHref = (e) => `/games/${e.id}/${slugify(e.name)}`;
 
-export const LimitedTag = ({ children }) => (
-  <span className="absolute top-2 left-2 rounded-full bg-black bg-opacity-70 px-2 py-0.5 text-xs font-bold flex items-center gap-1"><Spark />{children}</span>
-);
 export const Spark = () => <svg viewBox="0 0 12 12" className="w-3 h-3" aria-hidden="true"><path d="M6 0Q6.6 5.4 12 6 6.6 6.6 6 12 5.4 6.6 0 6 5.4 5.4 6 0Z" fill="currentColor" /></svg>;
 
 export function ItemCard({ item, owned = false }) {
@@ -19,13 +16,13 @@ export function ItemCard({ item, owned = false }) {
       <Link href={itemHref(item)} className="hover:no-underline block">
         <div className="section rounded-lg aspect-square p-3 relative">
           <ItemArt item={item} className="w-full h-full" />
-          {item.limited && <LimitedTag>{item.minted >= item.limited ? "Sold out" : "Limited"}</LimitedTag>}
-          {owned && <span className="absolute bottom-2 left-2 bg-emerald-600 rounded px-2 text-xs font-medium">Owned</span>}
+          {item.limited && <span className="absolute bottom-0 left-0 rounded-bl-lg bg-[#0fa958] text-white font-black text-sm tracking-wide leading-none py-1 pl-1.5 pr-4 [clip-path:polygon(0_0,calc(100%-11px)_0,100%_100%,0_100%)]">LIMITED</span>}
+          {owned && <span className="absolute top-2 left-2 bg-emerald-600 rounded px-2 text-xs font-medium">Owned</span>}
         </div>
-        <div className="font-bold mt-1 truncate">{item.name}</div>
+        <div className="font-bold mt-2 text-sm leading-tight line-clamp-2">{item.name}</div>
       </Link>
       <div className="text-xs text-gray-400 truncate">
-        By <Link href={`/users/${item.creator_id}/profile`} className="text-gray-100">{item.creator_name}</Link>
+        By <Link href={`/users/${item.creator_id}/profile`} className="text-gray-100">@{item.creator_username}</Link>{item.creator_verified && <span className="icon-verified-small ml-0.5" title="Verified" />}
       </div>
       <div className="text-sm font-semibold text-gray-300 mt-1"><Price price={item.price} onSale={item.on_sale} /></div>
     </div>

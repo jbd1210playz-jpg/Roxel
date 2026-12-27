@@ -6,7 +6,7 @@ import bcrypt from "bcryptjs";
 import { canSeeInventory, db, getMe, getProfile } from "./data";
 import { EMBLEM_SHAPES, EMBLEM_SYMBOLS, isAccent, isBackground } from "./themes";
 import { cleanPlace } from "../_roxel/studio/tree";
-import { DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
+import { DAILY, PLUS, DEVICES, GENRES, ITEM_TYPES, REPORT_SUBJECTS, SKIN_COLORS } from "./catalog";
 
 // Every action returns { ok: true, ... } or { error: "message" }.
 // The user always comes from the session, never from the form.
@@ -210,7 +210,10 @@ export async function changePassword(input) { return password(input); }
 
 const background = z.string().refine(isBackground, "Pick a background.");
 const appearance = action(z.object({ site: background, banner: background, stage: background, accent: z.string().refine(isAccent, "Pick a color."), profile: z.string().refine(isAccent, "Pick a color.") }),
-  async (me, theme, sql) => { await sql`UPDATE users SET theme = ${JSON.stringify(theme)}::jsonb WHERE id = ${me.id}`; });
+  async (me, theme, sql) => {
+    if (theme.profile && !me.plus && theme.profile !== me.theme.profile) return { error: "Choosing your color needs Roxel Plus." };
+    await sql`UPDATE users SET theme = ${JSON.stringify(theme)}::jsonb WHERE id = ${me.id}`;
+  });
 export async function saveAppearance(input) { return appearance(input); }
 
 // ---- create ----
@@ -266,6 +269,31 @@ const item = action(itemSchema, async (me, i, sql) => {
 });
 export async function saveItem(input) { return item(input); }
 
+// ---- daily Rox and Plus ----
+const daily = action(z.undefined(), async (me, _, sql) => {
+  const rows = await sql`WITH d AS (SELECT (now() AT TIME ZONE 'utc')::date AS today), next AS (
+      SELECT u.id, d.today, CASE WHEN u.daily_on = d.today - 1 AND u.daily_day < 7 THEN u.daily_day + 1 ELSE 1 END AS day
+      FROM users u, d WHERE u.id = ${me.id} AND u.daily_on IS DISTINCT FROM d.today FOR UPDATE OF u
+    ), paid AS (
+      UPDATE users u SET daily_on = next.today, daily_day = next.day, robux = u.robux + (${DAILY}::int[])[next.day] FROM next WHERE u.id = next.id
+    ) INSERT INTO transactions (user_id, kind, amount, note) SELECT id, 'reward', (${DAILY}::int[])[day], 'Daily Rox, day ' || day FROM next RETURNING amount`;
+  return rows.length ? { ok: true, amount: rows[0].amount } : { error: "You already claimed today's Rox." };
+});
+export async function claimDaily() { return daily(undefined); }
+
+const plus = action(z.undefined(), async (me, _, sql) => {
+  // Buying more time adds to what is left. A lapsed Plus starts fresh, with the first weekly Rox a week from now.
+  const rows = await sql`WITH paid AS (
+      UPDATE users SET robux = robux - ${PLUS.price}::int,
+        plus_next = CASE WHEN plus_until > now() THEN plus_next ELSE now() + interval '7 days' END,
+        plus_until = GREATEST(plus_until, now()) + ${PLUS.days}::int * interval '1 day'
+      WHERE id = ${me.id} AND robux >= ${PLUS.price}::int AND (plus_until IS NULL OR plus_until < now() + interval '1 year') RETURNING id
+    ) INSERT INTO transactions (user_id, kind, amount, note) SELECT id, 'purchase', -${PLUS.price}::int, 'Roxel Plus, 2 weeks' FROM paid RETURNING id`;
+  if (rows.length) return { ok: true };
+  return { error: me.robux < PLUS.price ? "You don't have enough Rox." : "You already have more than a year of Plus." };
+});
+export async function buyPlus() { return plus(undefined); }
+
 // ---- trades ----
 const side = z.array(id).min(1, "Pick at least one item from each side.").max(4, "Up to 4 items on each side.").refine((a) => new Set(a).size === a.length, "Each item can only be added once.");
 const rox = z.number().int("Rox must be a whole number.").min(0, "Rox can't be negative.").max(1000000, "Up to 1,000,000 Rox.");
@@ -274,6 +302,8 @@ const offer = action(z.object({ userId: id, give: side, want: side, giveRox: rox
   const them = await getProfile(t.userId);
   if (!them) return { error: "That user no longer exists." };
   if (!(await canSeeInventory(me, them))) return { error: "This user's inventory is private, so you can't trade with them." };
+  if (!me.plus) return { error: "Trading needs Roxel Plus." };
+  if (!them.plus) return { error: `${them.display_name} needs Roxel Plus before you can trade.` };
   if (me.robux < t.giveRox) return { error: "You don't have that much Rox." };
   if (t.give.some((i) => t.want.includes(i))) return { error: "You can't trade an item for the same item." };
   const rows = await sql`WITH wanted AS (
@@ -302,7 +332,7 @@ const offer = action(z.object({ userId: id, give: side, want: side, giveRox: rox
 export async function sendTrade(input) { return offer(input); }
 
 const TRADE_ERRORS = {
-  gone: "This trade is no longer open.", sender_rox: "They don't have enough Rox for this trade anymore.", recipient_rox: "You don't have enough Rox for this trade.",
+  gone: "This trade is no longer open.", plus: "You both need Roxel Plus for this trade.", sender_rox: "They don't have enough Rox for this trade anymore.", recipient_rox: "You don't have enough Rox for this trade.",
   missing: "One of these items has changed hands, so this trade can't go through.", duplicate: "One of you already owns an item in this trade.",
 };
 const answer = action(z.object({ tradeId: id, what: z.enum(["accept", "decline", "cancel"]) }), async (me, { tradeId, what }, sql) => {
@@ -422,7 +452,7 @@ const redeem = action(codeText, async (me, code, sql) => {
       ), paid AS (
         UPDATE users SET robux = robux + used.amount FROM used, claimed WHERE users.id = ${me.id}
       ), log AS (
-        INSERT INTO transactions (user_id, kind, amount, note) SELECT ${me.id}::int, 'adjustment', amount, 'Redeemed code' FROM used, claimed
+        INSERT INTO transactions (user_id, kind, amount, note) SELECT ${me.id}::int, 'reward', amount, 'Redeemed code' FROM used, claimed
       ) SELECT amount FROM used`;
     return rows.length ? { ok: true, amount: rows[0].amount } : { error: "That code isn't valid or has run out." };
   } catch (error) {

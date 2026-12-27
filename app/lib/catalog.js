@@ -36,3 +36,7 @@ export const slugify = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").
 export const compact = (n) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 export const commas = (n) => Number(n).toLocaleString("en-US");
 export const shortDate = (d) => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+
+export const DAILY = [50, 75, 100, 125, 150, 200, 350];
+export const PLUS = { price: 350, days: 14, weekly: 250, card: "$3.99" };
+export const INVITE = { you: 150, friend: 100, max: 50 };

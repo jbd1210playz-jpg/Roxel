@@ -2,86 +2,68 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import Dropdown from "../_roxel/Dropdown";
+import { RoxIcon } from "../_roxel/Rox";
 import { commas, shortDate } from "../lib/catalog";
 
-const DAYS = { "Past Day": 1, "Past 7 Days": 7, "Past 30 Days": 30, "Past Year": 365 };
-const KINDS = { Purchases: "purchase", "Sales of Goods": "sale", "Roxel Adjustments": "adjustment" };
-const NAMES = { purchase: "Purchase", sale: "Sale", adjustment: "Adjustment" };
+const RANGES = { 1: "Past Day", 7: "Past 7 Days", 30: "Past 30 Days", 365: "Past Year" };
+// Each row collects some kinds of transaction. Rows without kinds are for things Roxel doesn't have yet, so they stay at 0.
+const IN = {
+  currency: ["Currency Purchases"], sales: ["Sales of Goods", "sale"], creator: ["Creator Rewards"], community: ["Community Payouts"],
+  commissions: ["Commissions"], rewards: ["Daily Rox & Rewards", "reward"], received: ["Rox Transfers Received", "transfer", "adjustment"],
+};
+const OUT = { purchases: ["Purchases", "purchase"], devex: ["Developer Exchange"], sent: ["Rox Transfers Sent", "transfer", "adjustment"] };
+const TYPES = { summary: "Summary", ...Object.fromEntries(["currency", "purchases", "sales", "commissions", "community", "creator", "rewards", "received", "sent", "devex"].map((k) => [k, (IN[k] ?? OUT[k])[0]])) };
+const EMPTY = "No transactions in this period.";
 
-export default function TransactionsView({ username, balance, transactions, now }) {
-  const [type, setType] = useState("Summary");
-  const [range, setRange] = useState("Past 30 Days");
-  const rows = transactions.filter((t) => now - new Date(t.created_at) < DAYS[range] * 86400000 && (type === "Summary" || t.kind === KINDS[type]));
-  const total = (kind) => rows.filter((t) => t.kind === kind).reduce((sum, t) => sum + t.amount, 0);
+const Amount = ({ value, out }) => <span className="inline-flex items-center gap-1">{out && "-"}<RoxIcon className="w-[18px] h-[18px]" />{commas(Math.abs(value))}</span>;
+
+function Table({ title, rows, out, sum, onView, children }) {
+  const total = Object.keys(rows).reduce((all, key) => all + sum(key), 0);
+  const cell = "py-2 px-2";
   return (
-    <div className="mt-4 max-w-7xl mx-auto">
-      <div className="flex items-center">
-        <div>
-          <span className="text-2xl font-bold">My Transactions</span>
-          <br />
-          <span className="text-xl font-bold">{username}</span>
-          <br />
-          <span className="font-medium">
-            My Balance:
-            {' '}
-            <span className="icon-spritesheet-5 icon-robux-small mr-1" />
-            {commas(balance)}
-          </span>
-          { /* select options arent stylable. replace with tippy tooltips. revisit... */ }
-          <div className="w-full mt-5 flex gap-3 text-neutral-400">
-            <div className="flex flex-col">
-              <span className="text-xs font-medium text-neutral-400">Type of Transaction</span>
-              <select className="bg-transparent font-medium border-[1px] border-neutral-400 rounded-lg p-2 mt-1" aria-label="Type of Transaction" value={type} onChange={(e) => setType(e.target.value)}>
-                <option>Summary</option>
-                <option>Currency Purchases</option>
-                <option>Premium Payouts</option>
-                <option>Group Payouts</option>
-                <option>Premium Stipends</option>
-                <option>Purchases</option>
-                <option>Sales of Goods</option>
-                <option>Earning from Trades</option>
-                <option>Roxel Adjustments</option>
-              </select>
-            </div>
+    <table className="w-full text-left mb-6">
+      <thead><tr className="border-b" style={{ borderColor: "var(--pf-line)" }}><th className={cell}>{title}</th><th className={`${cell} w-[130px] md:w-[213px]`}>Amount</th></tr></thead>
+      <tbody className="font-medium">
+        {Object.entries(rows).map(([key, [name, ...kinds]]) => (
+          <tr key={key}><td className={cell}>{name}{kinds.length > 0 && sum(key) !== 0 && <button type="button" aria-label={`View all ${name}`} onClick={() => onView(key)} className="ml-2 text-[11px] font-bold text-[#6d8dff]">View all</button>}</td><td className={cell}><Amount value={sum(key)} out={out} /></td></tr>
+        ))}
+        <tr className="font-bold"><td className={cell}>Total</td><td className={cell}><Amount value={total} out={out} /></td></tr>
+        {children}
+      </tbody>
+    </table>
+  );
+}
 
-            <div className="flex flex-col">
-              <span className="text-xs font-medium">Date Range</span>
-              <select className="bg-transparent font-medium border-[1px] border-neutral-400 rounded-lg p-2 mt-1 pr-12" aria-label="Date Range" value={range} onChange={(e) => setRange(e.target.value)}>
-                <option>Past Day</option>
-                <option>Past 7 Days</option>
-                <option>Past 30 Days</option>
-                <option>Past Year</option>
-              </select>
-            </div>
-          </div>
-        </div>
-        <Link
-          href="/upgrades/robux"
-          className="ml-auto bg-emerald-500 p-2 rounded-lg font-medium hover:no-underline"
-        >
-          Buy Rox
-        </Link>
+export default function TransactionsView({ username, balance, transactions, totals, now }) {
+  const [type, setType] = useState("summary");
+  const [range, setRange] = useState("30");
+  const match = (key, kind, incoming) => (key in IN ? incoming && IN[key].includes(kind, 1) : !incoming && OUT[key].includes(kind, 1));
+  const sum = (key) => totals.filter((t) => match(key, t.kind, t.incoming)).reduce((all, t) => all + t[range], 0);
+  const rows = type === "summary" ? [] : transactions.filter((t) => now - new Date(t.created_at) < range * 86400000 && t.amount !== 0 && match(type, t.kind, t.amount > 0));
+  return (
+    <div className="mt-6 max-w-[970px] mx-auto px-4 lg:px-0">
+      <h1 className="text-[28px] font-extrabold leading-tight">My Transactions</h1>
+      <div className="font-bold text-lg mt-1">{username}</div>
+      <div className="flex items-center mt-1">
+        <div className="font-bold text-lg flex items-center gap-1 flex-1">My Balance: <RoxIcon className="w-[18px] h-[18px]" />{commas(balance)}</div>
+        <Link href="/upgrades/robux" className="bg-[#335fff] rounded-lg px-3 h-9 inline-flex items-center font-bold text-sm hover:no-underline hover:brightness-110">Buy Rox</Link>
       </div>
-      {type === "Summary" && (
-        <div className="section rounded-lg grid grid-cols-3 text-center mt-6 p-4">
-          {Object.keys(NAMES).map((kind) => (
-            <div key={kind}><div className="text-sm text-gray-400 font-medium">{NAMES[kind]}s</div><div className="text-xl font-bold">{commas(total(kind))}</div></div>
-          ))}
-        </div>
-      )}
-      {rows.length === 0 && <div className="section rounded-lg p-8 text-center text-gray-300 mt-6">No transactions in this period.</div>}
-      {rows.length > 0 && (
-        <table className="section rounded-lg w-full text-left mt-6">
-          <thead><tr>{["Date", "Type", "Details", "Amount"].map((h) => <th key={h} className="p-3 text-sm text-gray-400">{h}</th>)}</tr></thead>
-          <tbody>
-            {rows.map((t) => (
-              <tr key={t.id} className="border-t border-gray-600">
-                <td className="p-3">{shortDate(t.created_at)}</td>
-                <td className="p-3">{NAMES[t.kind]}</td>
-                <td className="p-3">{t.item_id ? <Link href={`/catalog/${t.item_id}`}>{t.item_name}</Link> : t.note}</td>
-                <td className={`p-3 font-bold ${t.amount > 0 ? "text-emerald-400" : ""}`}>{t.amount > 0 && "+"}{commas(t.amount)}</td>
-              </tr>
-            ))}
+      <div className="flex flex-wrap gap-3 mt-3">
+        <Dropdown showLabel label="Type of Transaction" value={type} options={TYPES} onChange={setType} />
+        <Dropdown showLabel label="Date Range" value={range} options={RANGES} onChange={setRange} width="w-[200px]" />
+      </div>
+      <h2 className="font-bold text-lg mt-3 mb-2 px-1">{TYPES[type]}</h2>
+      {type === "summary" ? (
+        <>
+          <Table title="Incoming Rox" rows={IN} sum={sum} onView={setType}><tr className="text-gray-500"><td className="py-2 px-2">Pending Rox</td><td className="py-2 px-2"><Amount value={0} /></td></tr></Table>
+          <Table title="Outgoing Rox" rows={OUT} sum={sum} onView={setType} out />
+        </>
+      ) : rows.length === 0 ? <div className="py-8 text-center text-gray-300">{EMPTY}</div> : (
+        <table className="w-full text-left">
+          <thead><tr className="border-b" style={{ borderColor: "var(--pf-line)" }}>{["Date", "Details", "Amount"].map((h) => <th key={h} className="py-2 px-2">{h}</th>)}</tr></thead>
+          <tbody className="font-medium">
+            {rows.map((t) => <tr key={t.id}><td className="py-2 px-2 whitespace-nowrap">{shortDate(t.created_at)}</td><td className="py-2 px-2">{t.item_id ? <Link href={`/catalog/${t.item_id}`}>{t.item_name}</Link> : t.note}</td><td className="py-2 px-2"><Amount value={t.amount} out={t.amount < 0} /></td></tr>)}
           </tbody>
         </table>
       )}

@@ -179,6 +179,18 @@ const schema = [
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS texture_id uuid REFERENCES assets(id)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS icon_id uuid REFERENCES assets(id)`,
   `ALTER TABLE inventory ADD COLUMN IF NOT EXISTS adjust jsonb`,
+  // Daily Rox, Roxel Plus and invites.
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_day integer NOT NULL DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS daily_on date`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_until timestamptz`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS plus_next timestamptz`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS invited_by integer REFERENCES users(id)`,
+  `CREATE INDEX IF NOT EXISTS users_invited_by_idx ON users (invited_by)`,
+  `UPDATE users SET plus_until = '2100-01-01', plus_next = now() + interval '7 days' WHERE is_owner AND plus_until IS NULL`,
+  `ALTER TABLE transactions DROP CONSTRAINT IF EXISTS transactions_kind_check`,
+  `ALTER TABLE transactions ADD CONSTRAINT transactions_kind_check CHECK (kind IN ('purchase','sale','adjustment','reward','transfer'))`,
+  `UPDATE transactions SET kind = 'reward' WHERE kind = 'adjustment' AND note = 'Redeemed code'`,
+  `UPDATE transactions SET kind = 'transfer' WHERE kind = 'adjustment' AND note LIKE 'Trade #%'`,
   // Limited items: a fixed number of numbered copies, which people can trade.
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS limited integer CHECK (limited > 0)`,
   `ALTER TABLE items ADD COLUMN IF NOT EXISTS minted integer NOT NULL DEFAULT 0`,
@@ -211,6 +223,7 @@ const schema = [
   BEGIN
     SELECT * INTO t FROM trades WHERE id = p_trade AND recipient_id = p_user AND status = 'pending' FOR UPDATE;
     IF NOT FOUND THEN RETURN 'gone'; END IF;
+    IF (SELECT count(*) FROM users WHERE id IN (t.sender_id, t.recipient_id) AND plus_until > now()) < 2 THEN RETURN 'plus'; END IF;
     PERFORM 1 FROM users WHERE id IN (t.sender_id, t.recipient_id) ORDER BY id FOR UPDATE;
     IF (SELECT robux FROM users WHERE id = t.sender_id) < t.sender_rox THEN RETURN 'sender_rox'; END IF;
     IF (SELECT robux FROM users WHERE id = t.recipient_id) < t.recipient_rox THEN RETURN 'recipient_rox'; END IF;
@@ -228,8 +241,8 @@ const schema = [
     UPDATE users SET robux = robux - t.recipient_rox + t.sender_rox WHERE id = t.recipient_id;
     IF t.sender_rox <> t.recipient_rox THEN
       INSERT INTO transactions (user_id, kind, amount, note) VALUES
-        (t.sender_id, 'adjustment', t.recipient_rox - t.sender_rox, 'Trade #' || t.id),
-        (t.recipient_id, 'adjustment', t.sender_rox - t.recipient_rox, 'Trade #' || t.id);
+        (t.sender_id, 'transfer', t.recipient_rox - t.sender_rox, 'Trade #' || t.id),
+        (t.recipient_id, 'transfer', t.sender_rox - t.recipient_rox, 'Trade #' || t.id);
     END IF;
     UPDATE trades SET status = 'accepted', updated_at = now() WHERE id = t.id;
     RETURN 'ok';

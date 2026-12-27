@@ -20,7 +20,7 @@ export default async function CatalogPage({ searchParams }) {
   const [{ items, total, pages }, owned, recent] = await Promise.all([
     searchItems({
       keyword, min, max, page, sort: text(params.sort), creator: text(params.creator),
-      type: Object.hasOwn(ITEM_TYPES, text(params.type)) ? params.type : null, offSale: params.offsale === "1",
+      type: Object.hasOwn(ITEM_TYPES, text(params.type)) ? params.type : null, offSale: params.offsale === "1" || params.limited === "1", limited: params.limited === "1", style: text(params.style),
     }),
     getOwnedIds(me?.id),
     me ? getRecentSearches(me.id) : [],
@@ -28,14 +28,14 @@ export default async function CatalogPage({ searchParams }) {
   const pageLink = (n) => `/catalog?${new URLSearchParams({ ...Object.fromEntries(Object.entries(params).filter(([, v]) => typeof v === "string")), page: n })}`;
 
   return (
-    <div className="px-6 pt-5 max-w-7xl mx-auto">
+    <div className="px-4 md:px-6 pt-5 max-w-[1680px] mx-auto">
       {keyword && <RecordSearch keyword={keyword} />}
       <Suspense><Filters recent={recent.map((r) => r.keyword)} /></Suspense>
       <div className="text-sm text-gray-400 my-4" aria-live="polite">
         {commas(total)} {total === 1 ? "item" : "items"}{keyword && <> for “{keyword}”</>}
       </div>
       {items.length === 0 && <Empty>No items match. Try a different search or clear the filters.</Empty>}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(146px,1fr))] gap-x-3 gap-y-6">
         {items.map((item) => <ItemCard key={item.id} item={item} owned={owned.has(item.id)} />)}
       </div>
       {pages > 1 && (

@@ -1,4 +1,4 @@
-import NoticeButton from "@/app/_roxel/NoticeButton";
+import Link from "next/link";
 import { auth } from "@/auth";
 import SidebarItem from "./SidebarItem";
 
@@ -63,14 +63,13 @@ export default async function Sidebar() {
             Gift Cards
           </SidebarItem>
         </ul>
-        <NoticeButton
-          title="Premium"
-          notice="Premium isn't available on Roxel yet."
+        <Link
+          href="/upgrades/robux#plus"
           className="w-10/12 rounded-lg py-[6px] mt-2 bg-white
-          text-gray-700 font-medium mx-auto text-center"
+          text-gray-700 font-medium mx-auto text-center hover:no-underline"
         >
-          Premium
-        </NoticeButton>
+          Roxel Plus
+        </Link>
       </div>
     </div>
   );

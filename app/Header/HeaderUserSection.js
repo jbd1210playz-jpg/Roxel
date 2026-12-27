@@ -3,8 +3,11 @@
 import Tippy from "@tippyjs/react";
 import Image from "next/image";
 import Link from "next/link";
+import { faWrench } from "@fortawesome/free-solid-svg-icons";
 
-export default function HeaderUserSection({ session }) {
+const wrench = faWrench.icon;
+
+export default function HeaderUserSection({ session, isAdmin }) {
     return (
         <>
         <div className="flex items-center mr-3">
@@ -82,6 +85,7 @@ export default function HeaderUserSection({ session }) {
               content={(
                 <div dangerouslySetInnerHTML={{
                   __html: `
+                  ${isAdmin ? `<a href="/admin" class="settings-menu-item"><svg viewBox="0 0 ${wrench[0]} ${wrench[1]}" width="18" height="18" fill="currentColor" aria-hidden="true" style="display:inline;margin:-3px 8px 0 0"><path d="${wrench[4]}"/></svg>Admin</a>` : ""}
                   <a href="/my/account" class="settings-menu-item">
                     Settings
                   </a>

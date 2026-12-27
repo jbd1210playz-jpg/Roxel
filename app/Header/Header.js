@@ -1,12 +1,13 @@
 import Link from "next/link";
 import NavItem from "../NavItem";
 import Image from "next/image";
-import { auth } from "@/auth";
+import { getMe } from "../lib/data";
 import ClientWrapper from "./ClientWrapper";
 import HeaderUserSection from "./HeaderUserSection";
 
 export default async function Header() {
-  const session = await auth();
+  const me = await getMe().catch(() => null);
+  const session = me && { user: true, userData: { id: me.id, username: me.username, robux: me.robux } };
 
   return (
     <div className="header flex px-3 items-stretch">
@@ -35,7 +36,7 @@ export default async function Header() {
       <div className="flex items-center py-1">
         {session?.user ? (
           <>
-            <HeaderUserSection session={session} />
+            <HeaderUserSection session={session} isAdmin={me.is_admin} />
           </>
         ) : (
           <>

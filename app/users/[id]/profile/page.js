@@ -6,6 +6,7 @@ import Container from '@/app/Container';
 import ProfileHero from './ProfileHero';
 import ProfileActions, { More } from './ProfileActions';
 import WornRow from './WornRow';
+import { PlusIcon } from '@/app/_roxel/Rox';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faCrown, faShieldHalved, faUser } from '@fortawesome/free-solid-svg-icons';
 import { notFound } from 'next/navigation';
@@ -39,7 +40,7 @@ export default async function UserProfile({ params, searchParams }) {
     canSeeInventory(me, profileUser),
   ]);
 
-  const { page, vars } = profilePalette(profileUser.theme.profile);
+  const { page, vars } = profilePalette(profileUser.plus ? profileUser.theme.profile : '');
   const banner = profileUser.theme.banner || profileUser.theme.stage;
   const chip = (href, text, strong) => (
     <Link href={href} className={`rounded-full px-3 h-8 inline-flex items-center text-sm font-bold hover:no-underline hover:brightness-125 ${strong ? '' : 'text-gray-300'}`} style={{ backgroundColor: strong ? 'var(--pf-strong)' : 'var(--pf-panel)' }}>{text}</Link>
@@ -50,7 +51,7 @@ export default async function UserProfile({ params, searchParams }) {
 
   return (
     <div className="max-w-[970px] mx-auto pt-6 px-3 lg:px-0" style={vars} data-profile={page ? '' : undefined}>
-      {page && <style>{`.roxel-scroller{background:${page}}`}</style>}
+      {(page || (me?.plus && me.theme.profile && !me.theme.site)) && <style>{`body[class] .roxel-scroller.roxel-scroller{background:${page || '#232527'}}`}</style>}
       <ProfileHero skin={profileUser.skin_color} items={profileUser.worn} name={profileUser.display_name} style={backgroundStyle(banner)} />
       <div className="flex flex-wrap gap-x-3 gap-y-3 -mt-[21px] relative">
         <div className="relative w-32 h-32 shrink-0">
@@ -63,6 +64,7 @@ export default async function UserProfile({ params, searchParams }) {
           <h1 className="text-[26px] font-extrabold flex items-center gap-2">
             <span className="truncate">{profileUser.display_name}</span>
             {profileUser.is_verified && <span className="icon-verified-large shrink-0" title="Verified" />}
+            {profileUser.plus && <span title="Roxel Plus" className="shrink-0"><PlusIcon className="w-6 h-6" /></span>}
             {profileUser.is_admin && <span title={profileUser.is_owner ? 'Founder' : 'Admin'} className="shrink-0"><FontAwesomeIcon icon={profileUser.is_owner ? faCrown : faShieldHalved} className="text-lg text-gray-200" /></span>}
           </h1>
           <div className="text-sm">@{profileUser.username}</div>
